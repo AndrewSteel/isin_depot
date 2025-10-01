@@ -1,0 +1,58 @@
+{
+  "title": "ISIN Depot",
+  "config": {
+    "step": {
+      "user": {
+        "title": "Choose an action",
+        "menu_options": {
+          "create_depot": "Create depot",
+          "add_instrument": "Add instrument (ISIN)",
+          "add_investment": "Add investment"
+        }
+      },
+      "create_depot": {
+        "title": "Create depot",
+        "description": "Create a new depot with a unique name and base currency.",
+        "data": { "name": "Depot name", "currency": "Base currency" }
+      },
+      "add_instrument": {
+        "title": "Add instrument",
+        "description": "Enter ISIN, then choose exchange & currency and set the refresh interval.",
+        "data": { "isin": "ISIN (12 characters)" }
+      },
+      "add_instrument_select": {
+        "title": "Select exchange & currency",
+        "data": {
+          "exchange_code": "Exchange",
+          "currency_sign": "Currency",
+          "update_interval": "Refresh interval (seconds)"
+        }
+      },
+      "add_investment": {
+        "title": "Investment: Selection",
+        "description": "Choose a depot and an instrument.",
+        "data": { "parent_id": "Depot", "instrument_entry_id": "Instrument" }
+      },
+      "add_investment_details": {
+        "title": "Investment: Details",
+        "description": "Numbers in your locale are allowed (dot/comma; thousands optional).",
+        "data": {
+          "quantity": "Quantity",
+          "buy_price": "Buy price per unit",
+          "fees": "Fees",
+          "buy_date": "Buy date"
+        }
+      }
+    },
+    "error": {
+      "depot_name_exists": "A depot with this name already exists.",
+      "invalid_isin": "Please enter a valid 12-character ISIN (letters and digits).",
+      "cannot_connect": "Could not reach the ING API.",
+      "no_exchanges": "No exchanges/currencies were found for this ISIN.",
+      "invalid_decimal": "Please enter a valid number.",
+      "invalid_date_required": "Please select a buy date.",
+      "instrument_not_found": "Instrument not found. Please select again."
+    },
+    "abort": { "no_depots": "Please create a depot first." }
+  }
+}

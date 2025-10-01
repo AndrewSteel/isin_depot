@@ -1,0 +1,11 @@
+{
+  "domain": "isin_depot",
+  "name": "ISIN Depot",
+  "version": "0.7.0",
+  "documentation": "https://example.com/isin_depot",
+  "codeowners": ["@AndrewSteel"],
+  "requirements": [],
+  "iot_class": "local_push",
+  "config_flow": true,
+  "integration_type": "hub"
+}

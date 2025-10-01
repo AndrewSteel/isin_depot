@@ -1,0 +1,18 @@
+set_instrument_value:
+  name: Set instrument value
+  description: Set the current price value of an ISIN (demo/testing). Accepts dot/comma and optional thousands.
+  fields:
+    isin:
+      name: ISIN
+      description: 12-character ISIN of the instrument to update
+      example: US0378331005
+      required: true
+      selector:
+        text:
+    value:
+      name: Current price
+      description: Float as text. Examples 1234.56 · 1,234.56 · 1.234,56
+      example: 1234.56
+      required: true
+      selector:
+        text:

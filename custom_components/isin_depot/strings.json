@@ -1,0 +1,60 @@
+{
+  "title": "ISIN Depot",
+  "config": {
+    "step": {
+      "user": {
+        "title": "Aktion auswählen",
+        "menu_options": {
+          "create_depot": "Depot anlegen",
+          "add_instrument": "Instrument (ISIN) hinzufügen",
+          "add_investment": "Investition hinzufügen"
+        }
+      },
+      "create_depot": {
+        "title": "Depot anlegen",
+        "description": "Lege ein neues Depot mit eindeutigem Namen und Basiswährung an.",
+        "data": { "name": "Depotname", "currency": "Basis-Währung" }
+      },
+      "add_instrument": {
+        "title": "Instrument hinzufügen",
+        "description": "ISIN eingeben, dann Börse & Währung auswählen und das Abrufintervall festlegen.",
+        "data": { "isin": "ISIN (12 Zeichen)" }
+      },
+      "add_instrument_select": {
+        "title": "Börse & Währung auswählen",
+        "data": {
+          "exchange_code": "Börse",
+          "currency_sign": "Währung",
+          "update_interval": "Abrufintervall (Sekunden)"
+        }
+      },
+      "add_investment": {
+        "title": "Investition: Auswahl",
+        "description": "Depot und Instrument auswählen.",
+        "data": { "parent_id": "Depot", "instrument_entry_id": "Instrument" }
+      },
+      "add_investment_details": {
+        "title": "Investition: Details",
+        "description": "Zahlen im lokalen Format erlaubt (Punkt/Komma; Tausender optional).",
+        "data": {
+          "quantity": "Menge",
+          "buy_price": "Kaufpreis pro Stück",
+          "fees": "Gebühren",
+          "buy_date": "Kaufdatum"
+        }
+      }
+    },
+    "error": {
+      "depot_name_exists": "Ein Depot mit diesem Namen existiert bereits.",
+      "invalid_isin": "Bitte eine gültige 12-stellige ISIN (Buchstaben/Ziffern) eingeben.",
+      "cannot_connect": "ING API derzeit nicht erreichbar.",
+      "no_exchanges": "Keine Börsenplätze/Währungen für diese ISIN gefunden.",
+      "invalid_decimal": "Bitte eine gültige Zahl eingeben.",
+      "invalid_date_required": "Bitte ein Kaufdatum auswählen.",
+      "instrument_not_found": "Instrument nicht gefunden. Bitte neu auswählen."
+    },
+    "abort": {
+      "no_depots": "Bitte zuerst ein Depot anlegen."
+    }
+  }
+}
