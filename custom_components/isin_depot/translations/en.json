@@ -3,56 +3,58 @@
   "config": {
     "step": {
       "user": {
-        "title": "Choose an action",
+        "title": "Aktion auswählen",
         "menu_options": {
-          "create_depot": "Create depot",
-          "add_instrument": "Add instrument (ISIN)",
-          "add_investment": "Add investment"
+          "create_depot": "Depot anlegen",
+          "add_instrument": "Instrument (ISIN) hinzufügen",
+          "add_investment": "Investition hinzufügen"
         }
       },
       "create_depot": {
-        "title": "Create depot",
-        "description": "Create a new depot with a unique name and base currency.",
-        "data": { "name": "Depot name", "currency": "Base currency" }
+        "title": "Depot anlegen",
+        "description": "Lege ein neues Depot mit eindeutigem Namen und Basiswährung an.",
+        "data": { "name": "Depotname", "currency": "Basis-Währung" }
       },
       "add_instrument": {
-        "title": "Add instrument",
-        "description": "Enter ISIN, then choose exchange & currency and set the refresh interval.",
-        "data": { "isin": "ISIN (12 characters)" }
-      },
-      "add_instrument_select": {
-        "title": "Select exchange & currency",
+        "title": "Instrument hinzufügen",
+        "description": "Wähle ISIN, Börsenplatz und Währung.",
         "data": {
-          "exchange_code": "Exchange",
-          "currency_sign": "Currency",
-          "update_interval": "Refresh interval (seconds)"
+          "isin": "ISIN",
+          "exchange_code": "Börsenplatz",
+          "exchange_name": "Börsenplatz (Name)",
+          "currency_sign": "Währungssymbol",
+          "currency_name": "Währung (Name)",
+          "update_interval": "Abrufintervall (Sek.)"
         }
       },
       "add_investment": {
-        "title": "Investment: Selection",
-        "description": "Choose a depot and an instrument.",
-        "data": { "parent_id": "Depot", "instrument_entry_id": "Instrument" }
-      },
-      "add_investment_details": {
-        "title": "Investment: Details",
-        "description": "Numbers in your locale are allowed (dot/comma; thousands optional).",
+        "title": "Investment hinzufügen",
+        "description": "Wähle Depot & Instrument und gib Anfangsdaten ein.",
         "data": {
-          "quantity": "Quantity",
-          "buy_price": "Buy price per unit",
-          "fees": "Fees",
-          "buy_date": "Buy date"
+          "parent_id": "Depot",
+          "isin": "ISIN",
+          "instrument_entry_id": "Instrument (ConfigEntry-ID)",
+          "qty": "Menge",
+          "buy_price": "Kaufpreis pro Stück",
+          "fees": "Gebühren gesamt",
+          "buy_date": "Kaufdatum"
         }
       }
     },
     "error": {
-      "depot_name_exists": "A depot with this name already exists.",
-      "invalid_isin": "Please enter a valid 12-character ISIN (letters and digits).",
-      "cannot_connect": "Could not reach the ING API.",
-      "no_exchanges": "No exchanges/currencies were found for this ISIN.",
-      "invalid_decimal": "Please enter a valid number.",
-      "invalid_date_required": "Please select a buy date.",
-      "instrument_not_found": "Instrument not found. Please select again."
+      "depot_name_exists": "Ein Depot mit diesem Namen existiert bereits.",
+      "invalid_isin": "Bitte eine gültige 12-stellige ISIN (Buchstaben/Ziffern) eingeben.",
+      "cannot_connect": "ING API derzeit nicht erreichbar.",
+      "no_exchanges": "Keine Börsenplätze/Währungen für diese ISIN gefunden.",
+      "invalid_decimal": "Bitte eine gültige Zahl eingeben.",
+      "invalid_date_required": "Bitte ein Kaufdatum auswählen.",
+      "instrument_not_found": "Instrument nicht gefunden. Bitte neu auswählen.",
+      "tx_force_required": "Transaktionen vorhanden – bitte force=true setzen, um das Anfangslot zu ändern.",
+      "delete_investment_has_tx": "Investment hat Transaktionen – Löschen nur mit force=true möglich.",
+      "no_cascade_delete": "Kaskadierendes Löschen ist deaktiviert. Entferne zuerst abhängige Einträge."
     },
-    "abort": { "no_depots": "Please create a depot first." }
+    "abort": {
+      "no_depots": "Bitte zuerst ein Depot anlegen."
+    }
   }
 }

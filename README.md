@@ -114,6 +114,112 @@ The integration creates logical devices for better organization:
 
 Navigate to **Settings → Devices & Services → Entities** to see the hierarchical structure.
 
+## Managing Investments & Transactions (FIFO)
+
+**isin_depot** manages each investment with an *initial lot* (quantity, buy price, fees, buy date) and a list of **transactions**  
+(`BUY`, `SELL`, `DIVIDEND`, `REINVEST`, `FEE`, `SPLIT`).  
+
+From this data, the integration derives **FIFO-based** values:  
+- Remaining quantity  
+- Average cost per share  
+- Cost basis of the remaining position  
+- Realized profit/loss  
+- Dividend income  
+
+The **Investment sensor** state shows the *current market value* (`remaining_qty × current_price`).  
+Additional FIFO details are available as attributes. The **Depot sensor** aggregates values across all investments.
+
+---
+
+### Options Flow (UI)
+
+- **Instrument** → Options: change the *update interval* (seconds).  
+- **Investment** → Options: update the *initial lot* (quantity, buy price, fees, buy date).  
+
+> If **transactions** already exist, the update requires **force=true**, since FIFO values will be recalculated retroactively.
+
+---
+
+### Services
+
+All core functions are also exposed as Home Assistant **services**.  
+You can call them via *Developer Tools → Services* or in automations.
+
+#### 1) Update an initial lot
+
+```yaml
+service: isin_depot.investment_update
+data:
+  investment_entry_id: "<YOUR_INVESTMENT_CONFIG_ENTRY_ID>"
+  quantity: 120.5
+  buy_price: 48.72
+  fees: 9.99
+  buy_date: "2025-03-10"
+  force: false   # set to true if transactions already exist
+```
+
+#### 2) Delete an investment
+
+```yaml
+service: isin_depot.investment_delete
+data:
+  investment_entry_id: "<YOUR_INVESTMENT_CONFIG_ENTRY_ID>"
+  force: false   # true required if transactions exist
+  dry_run: true  # optional: check only, no deletion
+```
+
+#### 3) Add a transaction
+
+```yaml
+service: isin_depot.transaction_add
+data:
+  investment_entry_id: "<YOUR_INVESTMENT_CONFIG_ENTRY_ID>"
+  type: "BUY"            # BUY | SELL | DIVIDEND | REINVEST | FEE | SPLIT
+  date: "2025-09-30T10:15:00"
+  qty: 10.0              # optional depending on type
+  price: 47.35           # optional depending on type
+  gross: 25.00           # gross amount, e.g. dividend before fees/taxes
+  fees: 0.35             # fee or withholding tax
+  note: "Order X12345"
+```
+
+#### 4) Delete a depot
+
+```yaml
+service: isin_depot.depot_delete
+data:
+  depot_entry_id: "<YOUR_DEPOT_CONFIG_ENTRY_ID>"
+```
+
+Cascading deletion is not supported.
+You must first remove all investments in the depot manually.
+
+#### 5) Delete an instrument
+
+```yaml
+service: isin_depot.instrument_delete
+data:
+  instrument_entry_id: "<YOUR_INSTRUMENT_CONFIG_ENTRY_ID>"
+```
+
+Cascading deletion is not supported.
+If the instrument is still referenced by investments, the operation will fail.
+
+### Notes
+
+- gross = gross amount before fees or taxes (e.g. gross dividend).
+- **REINVEST**: treated as a new buy lot. Quantity = (gross - fees) / price.
+- **FEE**: standalone fees are distributed proportionally across all open lots, increasing their cost per share.
+- **SELL**: executed strictly FIFO; no short positions allowed.
+
+### Example Workflow
+
+1. Create a **Depot** with a base currency.
+2. Add an **Instrument** (ISIN + exchange).
+3. Add an **Investment** linking the depot and the instrument with an initial lot.
+4. Use isin_depot.transaction_add to record further buys, sells, dividends, reinvestments, or fees.
+5. Check the **Investment sensor** for current value and FIFO details, or the **Depot sensor** for aggregated totals.
+
 ## Configuration
 
 ### Update Intervals

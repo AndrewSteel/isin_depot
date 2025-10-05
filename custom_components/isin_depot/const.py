@@ -23,6 +23,8 @@ CONF_BUY_DATE = "buy_date"
 CONF_FEES = "fees"
 CONF_INSTRUMENT_ENTRY_ID = "instrument_entry_id"  # link to selected instrument entry
 
+ISIN_LENGTH = 12
+
 # Entry typing
 ENTRY_TYPE = "entry_type"  # "depot" | "instrument" | "investment"
 ENTRY_TYPE_DEPOT = "depot"

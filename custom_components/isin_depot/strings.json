@@ -17,29 +17,26 @@
       },
       "add_instrument": {
         "title": "Instrument hinzufügen",
-        "description": "ISIN eingeben, dann Börse & Währung auswählen und das Abrufintervall festlegen.",
-        "data": { "isin": "ISIN (12 Zeichen)" }
-      },
-      "add_instrument_select": {
-        "title": "Börse & Währung auswählen",
+        "description": "Wähle ISIN, Börsenplatz und Währung.",
         "data": {
-          "exchange_code": "Börse",
-          "currency_sign": "Währung",
-          "update_interval": "Abrufintervall (Sekunden)"
+          "isin": "ISIN",
+          "exchange_code": "Börsenplatz",
+          "exchange_name": "Börsenplatz (Name)",
+          "currency_sign": "Währungssymbol",
+          "currency_name": "Währung (Name)",
+          "update_interval": "Abrufintervall (Sek.)"
         }
       },
       "add_investment": {
-        "title": "Investition: Auswahl",
-        "description": "Depot und Instrument auswählen.",
-        "data": { "parent_id": "Depot", "instrument_entry_id": "Instrument" }
-      },
-      "add_investment_details": {
-        "title": "Investition: Details",
-        "description": "Zahlen im lokalen Format erlaubt (Punkt/Komma; Tausender optional).",
+        "title": "Investment hinzufügen",
+        "description": "Wähle Depot & Instrument und gib Anfangsdaten ein.",
         "data": {
-          "quantity": "Menge",
+          "parent_id": "Depot",
+          "isin": "ISIN",
+          "instrument_entry_id": "Instrument (ConfigEntry-ID)",
+          "qty": "Menge",
           "buy_price": "Kaufpreis pro Stück",
-          "fees": "Gebühren",
+          "fees": "Gebühren gesamt",
           "buy_date": "Kaufdatum"
         }
       }
@@ -51,7 +48,10 @@
       "no_exchanges": "Keine Börsenplätze/Währungen für diese ISIN gefunden.",
       "invalid_decimal": "Bitte eine gültige Zahl eingeben.",
       "invalid_date_required": "Bitte ein Kaufdatum auswählen.",
-      "instrument_not_found": "Instrument nicht gefunden. Bitte neu auswählen."
+      "instrument_not_found": "Instrument nicht gefunden. Bitte neu auswählen.",
+      "tx_force_required": "Transaktionen vorhanden – bitte force=true setzen, um das Anfangslot zu ändern.",
+      "delete_investment_has_tx": "Investment hat Transaktionen – Löschen nur mit force=true möglich.",
+      "no_cascade_delete": "Kaskadierendes Löschen ist deaktiviert. Entferne zuerst abhängige Einträge."
     },
     "abort": {
       "no_depots": "Bitte zuerst ein Depot anlegen."
