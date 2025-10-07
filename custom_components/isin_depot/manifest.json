@@ -2,10 +2,12 @@
   "domain": "isin_depot",
   "name": "ISIN Depot",
   "version": "0.7.0",
-  "documentation": "https://example.com/isin_depot",
+  "documentation": "https://github.com/AndrewSteel/isin_quotes#readme",
+  "issue_tracker": "https://github.com/AndrewSteel/isin_quotes/issues",
+  "source": "https://github.com/AndrewSteel/isin_quotes",
   "codeowners": ["@AndrewSteel"],
   "requirements": [],
-  "iot_class": "local_push",
+  "iot_class": "cloud_polling",
   "config_flow": true,
-  "integration_type": "hub"
+  "integration_type": "service"
 }

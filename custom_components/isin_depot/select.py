@@ -1,37 +1,37 @@
 from __future__ import annotations
 
-from typing import Any, Dict, List, Optional
-
 from homeassistant.components.select import SelectEntity
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant, callback
-from homeassistant.helpers.entity_platform import AddEntitiesCallback
-from homeassistant.helpers.entity import DeviceInfo, EntityCategory
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
+from homeassistant.helpers.entity import DeviceInfo, EntityCategory
+from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
+from . import DATA_TX_DATA, DATA_TX_STORE, SIGNAL_INVESTMENT_CHANGED
 from .const import (
+    CONF_CURRENCY_SIGN,
+    CONF_EXCHANGE_CODE,
+    CONF_ISIN,
+    CONF_PARENT_ID,
     DOMAIN,
     ENTRY_TYPE,
-    ENTRY_TYPE_INVESTMENT,
     ENTRY_TYPE_INSTRUMENT,
-    CONF_PARENT_ID,
-    CONF_ISIN,
-    CONF_EXCHANGE_CODE,
-    CONF_CURRENCY_SIGN,
+    ENTRY_TYPE_INVESTMENT,
 )
-from . import DATA_TX_DATA, DATA_TX_STORE, SIGNAL_INVESTMENT_CHANGED
 
 
-async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, async_add_entities: AddEntitiesCallback) -> None:
+async def async_setup_entry(
+    hass: HomeAssistant, entry: ConfigEntry, async_add_entities: AddEntitiesCallback
+) -> None:
     """Create one config Select per investment to choose preferred price source."""
     if entry.data.get(ENTRY_TYPE) != ENTRY_TYPE_INVESTMENT:
         return
     async_add_entities([PreferredSourceSelect(hass, entry)])
 
 
-def _matching_instruments(hass: HomeAssistant, isin: str) -> List[ConfigEntry]:
+def _matching_instruments(hass: HomeAssistant, isin: str) -> list[ConfigEntry]:
     """Return all instrument entries that match the given ISIN."""
-    out: List[ConfigEntry] = []
+    out: list[ConfigEntry] = []
     isin_u = (isin or "").upper()
     for e in hass.config_entries.async_entries(DOMAIN):
         if e.data.get(ENTRY_TYPE) == ENTRY_TYPE_INSTRUMENT:
@@ -50,7 +50,7 @@ class PreferredSourceSelect(SelectEntity):
         self.hass = hass
         self.entry = entry
         self._isin = entry.data.get("isin") or ""
-        self._unsub: Optional[callable] = None
+        self._unsub: callable | None = None
 
         self._attr_name = f"{self._isin} Preferred price source"
         self._attr_unique_id = f"{entry.entry_id}_preferred_source"
@@ -58,7 +58,9 @@ class PreferredSourceSelect(SelectEntity):
         # device assignment: same Depot-Gerät wie die Investment-Sensoren
         parent_id = entry.data.get(CONF_PARENT_ID)
         self._device_info = DeviceInfo(
-            identifiers={(DOMAIN, f"depot:{parent_id}")} if parent_id else {(DOMAIN, "depot:unknown")},
+            identifiers={(DOMAIN, f"depot:{parent_id}")}
+            if parent_id
+            else {(DOMAIN, "depot:unknown")},
             manufacturer="isin_depot",
             model="Depot",
         )
@@ -130,6 +132,7 @@ class PreferredSourceSelect(SelectEntity):
 
         # Notify sensors
         from homeassistant.helpers.dispatcher import async_dispatcher_send
+
         async_dispatcher_send(self.hass, SIGNAL_INVESTMENT_CHANGED, self.entry.entry_id)
 
         # Update ourselves
@@ -143,7 +146,9 @@ class PreferredSourceSelect(SelectEntity):
             # transactions or preferred changed; refresh UI
             self.async_write_ha_state()
 
-        self._unsub = async_dispatcher_connect(self.hass, SIGNAL_INVESTMENT_CHANGED, _on_changed)
+        self._unsub = async_dispatcher_connect(
+            self.hass, SIGNAL_INVESTMENT_CHANGED, _on_changed
+        )
 
     async def async_will_remove_from_hass(self) -> None:
         if self._unsub:

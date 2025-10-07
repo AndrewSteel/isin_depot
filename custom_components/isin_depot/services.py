@@ -1,24 +1,25 @@
 from __future__ import annotations
 
-from typing import Any, Dict
 from homeassistant.core import HomeAssistant, ServiceCall
-from homeassistant.helpers.typing import ConfigType
 from homeassistant.helpers.dispatcher import async_dispatcher_send
 
+from .const import (
+    DATA_TX_STORE,
+    DOMAIN,
+    SIGNAL_DEPOT_CHANGED,
+    SIGNAL_INVESTMENT_CHANGED,
+)
 from .helpers_storage import DepotStore, InitialLot, Transaction
-from .model_fifo import derive_fifo_state
 
-DOMAIN = "isin_depot"
-DATA_TX_STORE = "tx_store"
-SIGNAL_INVESTMENT_CHANGED = f"{DOMAIN}_investment_changed"
-SIGNAL_DEPOT_CHANGED = f"{DOMAIN}_depot_changed"
 
 async def async_setup_services(hass: HomeAssistant) -> None:
     """Register services on startup."""
     # Ensure store exists
     store: DepotStore = hass.data[DOMAIN][DATA_TX_STORE]
 
-    async def _save_and_notify(investment_id: str, parent_id: str | None = None) -> None:
+    async def _save_and_notify(
+        investment_id: str, parent_id: str | None = None
+    ) -> None:
         await store.async_save()
         async_dispatcher_send(hass, SIGNAL_INVESTMENT_CHANGED, investment_id)
         if parent_id:
@@ -35,9 +36,13 @@ async def async_setup_services(hass: HomeAssistant) -> None:
         raw = store.get_raw(iid)
         has_tx = bool((raw or {}).get("transactions"))
         if has_tx and not force:
-            raise ValueError("Transaktionen vorhanden; setze force=true, um das Initial-Lot zu ändern.")
+            raise ValueError(
+                "Transaktionen vorhanden; setze force=true, um das Initial-Lot zu ändern."
+            )
 
-        current = store.get_initial_lot(iid) or InitialLot(qty=0.0, price=0.0, fees=0.0, buy_date=buy_date or "")
+        current = store.get_initial_lot(iid) or InitialLot(
+            qty=0.0, price=0.0, fees=0.0, buy_date=buy_date or ""
+        )
         lot = InitialLot(
             qty=float(quantity if quantity is not None else current.qty),
             price=float(buy_price if buy_price is not None else current.price),
@@ -46,7 +51,6 @@ async def async_setup_services(hass: HomeAssistant) -> None:
         )
         store.set_initial_lot(iid, lot)
 
-        # parent id is not part of store; sensors/depot totals will recompute on signal
         await _save_and_notify(iid)
 
     async def svc_investment_delete(call: ServiceCall) -> None:
@@ -56,10 +60,13 @@ async def async_setup_services(hass: HomeAssistant) -> None:
         raw = store.get_raw(iid) or {}
         has_tx = bool(raw.get("transactions"))
         if dry:
+            # Dev-Tools zeigen response nicht automatisch; du kannst sie via log prüfen
             call.response = {"has_transactions": has_tx}
             return
         if has_tx and not force:
-            raise ValueError("Investment hat Transaktionen; Löschen nur mit force=true.")
+            raise ValueError(
+                "Investment hat Transaktionen; Löschen nur mit force=true."
+            )
         store.clear_investment(iid)
         await _save_and_notify(iid)
 
@@ -81,12 +88,16 @@ async def async_setup_services(hass: HomeAssistant) -> None:
         await _save_and_notify(iid)
 
     async def svc_depot_delete(call: ServiceCall) -> None:
-        # No cascade delete. Only allowed if no investments exist for this depot -> in sensors/entries
-        raise ValueError("Kaskadierendes Löschen ist nicht erlaubt. Bitte zuerst alle Investments des Depots entfernen.")
+        # No cascade delete. Only allowed if no investments exist for this depot -> über Entries prüfen.
+        raise ValueError(
+            "Kaskadierendes Löschen ist nicht erlaubt. Bitte zuerst alle Investments des Depots entfernen."
+        )
 
     async def svc_instrument_delete(call: ServiceCall) -> None:
         # No cascade delete. Only allowed if not referenced
-        raise ValueError("Instrument kann nicht automatisch gelöscht werden, wenn Investments darauf verweisen.")
+        raise ValueError(
+            "Instrument kann nicht automatisch gelöscht werden, wenn Investments darauf verweisen."
+        )
 
     hass.services.async_register(DOMAIN, "investment_update", svc_investment_update)
     hass.services.async_register(DOMAIN, "investment_delete", svc_investment_delete)

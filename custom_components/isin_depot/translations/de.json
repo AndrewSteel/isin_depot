@@ -1,35 +1,35 @@
 {
-  "title": "ISIN Depot",
+  "title": "isin_depot",
   "config": {
     "step": {
       "user": {
         "title": "Aktion auswählen",
         "menu_options": {
           "create_depot": "Depot anlegen",
-          "add_instrument": "Instrument (ISIN) hinzufügen",
-          "add_investment": "Investition hinzufügen"
+          "add_instrument": "Instrument anlegen",
+          "add_investment": "Investment (Kauf) anlegen",
+          "add_sell": "Verkauf buchen",
+          "add_dividend": "Dividende buchen",
+          "add_reinvest": "Wiederanlage buchen",
+          "add_fee": "Gebühr buchen",
+          "add_split": "Split buchen"
         }
       },
+
       "create_depot": {
         "title": "Depot anlegen",
         "description": "Lege ein neues Depot mit eindeutigem Namen und Basiswährung an.",
-        "data": { "name": "Depotname", "currency": "Basis-Währung" }
-      },
-      "add_instrument": {
-        "title": "Instrument hinzufügen",
-        "description": "Wähle ISIN, Börsenplatz und Währung.",
         "data": {
-          "isin": "ISIN",
-          "exchange_code": "Börsenplatz",
-          "exchange_name": "Börsenplatz (Name)",
-          "currency_sign": "Währungssymbol",
-          "currency_name": "Währung (Name)",
-          "update_interval": "Abrufintervall (Sek.)"
+          "name": "Depotname",
+          "currency": "Basiswährung"
         }
       },
+
+      "add_instrument_isin": { "title": "Instrument anlegen (ISIN)" },
+      "add_instrument_select": { "title": "Handelsplatz/Währung auswählen" },
+
       "add_investment": {
-        "title": "Investment hinzufügen",
-        "description": "Wähle Depot & Instrument und gib Anfangsdaten ein.",
+        "title": "Investment (Kauf) anlegen",
         "data": {
           "parent_id": "Depot",
           "isin": "ISIN",
@@ -39,22 +39,158 @@
           "fees": "Gebühren gesamt",
           "buy_date": "Kaufdatum"
         }
+      },
+
+      "add_sell": { "title": "Depot auswählen (Verkauf)" },
+      "add_sell_details": {
+        "title": "Verkauf buchen",
+        "data": {
+          "investment_entry_id": "Investment",
+          "qty": "Menge",
+          "price": "Verkaufspreis je Stück",
+          "fees": "Gebühren gesamt",
+          "date": "Datum",
+          "instrument_entry_id": "Instrument (optional)",
+          "note": "Notiz"
+        }
+      },
+
+      "add_dividend": { "title": "Depot auswählen (Dividende)" },
+      "add_dividend_details": {
+        "title": "Dividende buchen",
+        "data": {
+          "investment_entry_id": "Investment",
+          "gross": "Bruttobetrag",
+          "fees": "Gebühren gesamt",
+          "date": "Datum",
+          "note": "Notiz"
+        }
+      },
+
+      "add_reinvest": { "title": "Depot auswählen (Wiederanlage)" },
+      "add_reinvest_details": {
+        "title": "Wiederanlage buchen",
+        "data": {
+          "investment_entry_id": "Investment",
+          "instrument_entry_id": "Instrument (optional)",
+          "qty": "Menge",
+          "price": "Preis je Stück",
+          "fees": "Gebühren gesamt",
+          "date": "Datum",
+          "note": "Notiz"
+        }
+      },
+
+      "add_fee": { "title": "Depot auswählen (Gebühr)" },
+      "add_fee_details": {
+        "title": "Gebühr buchen",
+        "data": {
+          "investment_entry_id": "Investment",
+          "fees": "Gebühren gesamt",
+          "date": "Datum",
+          "note": "Notiz"
+        }
+      },
+
+      "add_split": { "title": "Depot auswählen (Split)" },
+      "add_split_details": {
+        "title": "Split buchen",
+        "data": {
+          "investment_entry_id": "Investment",
+          "factor": "Faktor (z. B. 3)",
+          "numerator": "Zähler (z. B. 3)",
+          "denominator": "Nenner (z. B. 1)",
+          "date": "Datum",
+          "note": "Notiz"
+        }
       }
     },
+
     "error": {
-      "depot_name_exists": "Ein Depot mit diesem Namen existiert bereits.",
-      "invalid_isin": "Bitte eine gültige 12-stellige ISIN (Buchstaben/Ziffern) eingeben.",
-      "cannot_connect": "ING API derzeit nicht erreichbar.",
-      "no_exchanges": "Keine Börsenplätze/Währungen für diese ISIN gefunden.",
-      "invalid_decimal": "Bitte eine gültige Zahl eingeben.",
-      "invalid_date_required": "Bitte ein Kaufdatum auswählen.",
-      "instrument_not_found": "Instrument nicht gefunden. Bitte neu auswählen.",
-      "tx_force_required": "Transaktionen vorhanden – bitte force=true setzen, um das Anfangslot zu ändern.",
-      "delete_investment_has_tx": "Investment hat Transaktionen – Löschen nur mit force=true möglich.",
-      "no_cascade_delete": "Kaskadierendes Löschen ist deaktiviert. Entferne zuerst abhängige Einträge."
+      "invalid_isin": "Ungültige ISIN.",
+      "cannot_connect": "Verbindung fehlgeschlagen.",
+      "no_exchanges": "Keine Handelsplätze gefunden.",
+      "depot_name_exists": "Depotname bereits vorhanden.",
+      "invalid_decimal": "Zahlenformat ungültig.",
+      "invalid_date_required": "Datum ist erforderlich oder ungültig (YYYY-MM-DD).",
+      "instrument_not_found": "Instrument nicht gefunden.",
+      "investment_not_found": "Investment nicht gefunden.",
+      "instrument_isin_mismatch": "Gewählte Kursquelle passt nicht zur ISIN des Investments.",
+      "sell_exceeds_position": "Verkaufsmenge übersteigt verfügbaren Bestand.",
+      "no_investments_in_depot": "Dieses Depot hat keine Investments.",
+      "qty_price_positive_required": "Menge und Preis müssen positiv sein.",
+      "split_need_factor_or_ratio": "Bitte entweder einen Split-Faktor ODER ein gültiges Verhältnis (Zähler/Nenner > 0) angeben."
     },
+
     "abort": {
-      "no_depots": "Bitte zuerst ein Depot anlegen."
+      "no_depots": "Kein Depot vorhanden. Bitte zuerst ein Depot anlegen.",
+      "buy_recorded": "Kauf wurde gebucht.",
+      "sell_recorded": "Verkauf wurde gebucht.",
+      "dividend_recorded": "Dividende wurde gebucht.",
+      "reinvest_recorded": "Wiederanlage wurde gebucht.",
+      "fee_recorded": "Gebühr wurde gebucht.",
+      "split_recorded": "Split wurde gebucht."
+    },
+
+    "services": {
+      "investment_update": {
+        "name": "Investment aktualisieren (Anfangslot)",
+        "description": "Ändert Menge, Kaufpreis, Gebühren oder Kaufdatum des Anfangslots eines Investments.",
+        "fields": {
+          "investment_entry_id": { "name": "Investment", "description": "ConfigEntry-ID des Investments." },
+          "quantity":           { "name": "Menge", "description": "Stückzahl des Anfangslots." },
+          "buy_price":          { "name": "Kaufpreis je Stück", "description": "Preis pro Stück des Anfangslots." },
+          "fees":               { "name": "Gebühren gesamt", "description": "Gesamte Gebühren für den Anfangslot." },
+          "buy_date":           { "name": "Kaufdatum", "description": "YYYY-MM-DD." },
+          "force":              { "name": "Änderung erzwingen", "description": "Auch bei vorhandenen Transaktionen aktualisieren." }
+        }
+      },
+
+      "investment_delete": {
+        "name": "Investment löschen",
+        "description": "Löscht ein Investment. Wenn Transaktionen existieren, ist 'Erzwingen' erforderlich.",
+        "fields": {
+          "investment_entry_id": { "name": "Investment", "description": "ConfigEntry-ID des Investments." },
+          "force":               { "name": "Löschen erzwingen", "description": "Auch bei vorhandenen Transaktionen löschen." },
+          "dry_run":             { "name": "Probelauf", "description": "Nur prüfen, nicht löschen." }
+        }
+      },
+
+      "transaction_add": {
+        "name": "Transaktion hinzufügen",
+        "description": "Fügt eine Transaktion hinzu (BUY/SELL/DIVIDEND/REINVEST/FEE/SPLIT).",
+        "fields": {
+          "investment_entry_id": { "name": "Investment", "description": "ConfigEntry-ID des Investments." },
+          "type":                { "name": "Typ", "description": "Transaktionstyp (BUY, SELL, DIVIDEND, REINVEST, FEE, SPLIT)." },
+          "date":                { "name": "Datum/Zeit", "description": "Zeitstempel der Transaktion." },
+          "qty":                 { "name": "Menge", "description": "Stückzahl (BUY/SELL/REINVEST)." },
+          "price":               { "name": "Preis je Stück", "description": "Stückpreis." },
+          "fees":                { "name": "Gebühren gesamt", "description": "Gesamte Gebühren der Transaktion." },
+          "gross":               { "name": "Bruttobetrag", "description": "Bruttoausschüttung (DIVIDEND). Bei REINVEST aus Menge*Preis abgeleitet, falls nicht gesetzt." },
+          "factor":              { "name": "Split-Faktor", "description": "Alternative zum Verhältnis (SPLIT)." },
+          "numerator":           { "name": "Zähler", "description": "Zähler des Split-Verhältnisses." },
+          "denominator":         { "name": "Nenner", "description": "Nenner des Split-Verhältnisses." },
+          "instrument_entry_id": { "name": "Instrument (optional)", "description": "Optionales Instrument zur Plausibilitätsprüfung." },
+          "note":                { "name": "Notiz", "description": "Optionale Notiz." },
+          "external_id":         { "name": "Externe ID (Idempotenz)", "description": "Externer Bezeichner für idempotente Schreibvorgänge." }
+        }
+      },
+
+      "depot_delete": {
+        "name": "Depot löschen",
+        "description": "Kaskadierendes Löschen ist deaktiviert. Bitte zuerst alle Investments entfernen.",
+        "fields": {
+          "depot_entry_id": { "name": "Depot", "description": "ConfigEntry-ID des Depots." }
+        }
+      },
+
+      "instrument_delete": {
+        "name": "Instrument löschen",
+        "description": "Kaskadierendes Löschen ist deaktiviert. Bitte zuerst referenzierende Investments entfernen.",
+        "fields": {
+          "instrument_entry_id": { "name": "Instrument", "description": "ConfigEntry-ID des Instruments." }
+        }
+      }
     }
   }
 }

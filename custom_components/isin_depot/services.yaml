@@ -1,4 +1,46 @@
 isin_depot:
+  investment_buy:
+    name: Investment kaufen (Convenience)
+    description: Legt falls nötig das Investment an und fügt eine BUY-Transaktion hinzu.
+    fields:
+      depot_entry_id: { name: Depot, required: true, selector: { text: {} } }
+      isin:           { name: ISIN,  required: true, selector: { text: {} } }
+      qty:            { name: Menge, required: true, selector: { number: { min: 0, mode: box } } }
+      price:          { name: Kaufpreis je Stück, required: true, selector: { number: { min: 0, mode: box } } }
+      fees:           { name: Gebühren gesamt, required: false, default: 0, selector: { number: { min: 0, mode: box } } }
+      date:           { name: Datum, required: true, selector: { date: {} } }
+      instrument_entry_id: { name: Instrument (optional), required: false, selector: { text: {} } }
+
+  investment_sell:
+    name: Investment verkaufen (Convenience)
+    description: Fügt eine SELL-Transaktion hinzu (per investment_entry_id oder Depot+ISIN).
+    fields:
+      investment_entry_id: { name: Investment (optional), required: false, selector: { text: {} } }
+      depot_entry_id:      { name: Depot (wenn kein Investment angegeben), required: false, selector: { text: {} } }
+      isin:                { name: ISIN (wenn kein Investment angegeben),  required: false, selector: { text: {} } }
+      qty:                 { name: Menge, required: true, selector: { number: { min: 0, mode: box } } }
+      price:               { name: Verkaufspreis je Stück, required: true, selector: { number: { min: 0, mode: box } } }
+      fees:                { name: Gebühren gesamt, required: false, default: 0, selector: { number: { min: 0, mode: box } } }
+      date:                { name: Datum, required: true, selector: { date: {} } }
+      instrument_entry_id: { name: Instrument (optional), required: false, selector: { text: {} } }
+
+  investment_dividend:
+    name: Dividende buchen (Convenience)
+    description: Fügt eine DIVIDEND-Transaktion hinzu.
+    fields:
+      investment_entry_id: { name: Investment, required: true, selector: { text: {} } }
+      gross:  { name: Bruttobetrag, required: true, selector: { number: { min: 0, mode: box } } }
+      fees:   { name: Gebühren,     required: false, default: 0, selector: { number: { min: 0, mode: box } } }
+      date:   { name: Datum,        required: true, selector: { date: {} } }
+      note:   { name: Notiz,        required: false, selector: { text: {} } }
+
+  investment_set_preferred:
+    name: Bevorzugtes Instrument setzen
+    description: Hinterlegt das bevorzugte Instrument (Preisquelle) für ein Investment.
+    fields:
+      investment_entry_id: { name: Investment, required: true, selector: { text: {} } }
+      instrument_entry_id: { name: Instrument, required: true, selector: { text: {} } }
+
   investment_update:
     name: Investment aktualisieren (Anfangslot)
     description: Ändert Menge, Kaufpreis, Gebühren oder Kaufdatum des Anfangslots eines Investments.
@@ -11,15 +53,15 @@ isin_depot:
       quantity:
         name: Menge
         required: false
-        selector: { number: { min: 0, step: 0.000001, mode: box } }
+        selector: { number: { min: 0, mode: box } }
       buy_price:
         name: Kaufpreis pro Stück
         required: false
-        selector: { number: { min: 0, step: 0.000001, mode: box } }
+        selector: { number: { min: 0, mode: box } }
       fees:
         name: Gebühren (gesamt)
         required: false
-        selector: { number: { min: 0, step: 0.000001, mode: box } }
+        selector: { number: { min: 0, mode: box } }
       buy_date:
         name: Kaufdatum
         required: false
@@ -67,19 +109,19 @@ isin_depot:
       qty:
         name: Menge
         required: false
-        selector: { number: { min: 0, step: 0.000001, mode: box } }
+        selector: { number: { min: 0, mode: box } }
       price:
         name: Preis pro Stück
         required: false
-        selector: { number: { min: 0, step: 0.000001, mode: box } }
+        selector: { number: { min: 0, mode: box } }
       gross:
         name: Bruttobetrag (z. B. Dividende)
         required: false
-        selector: { number: { min: 0, step: 0.000001, mode: box } }
+        selector: { number: { min: 0, mode: box } }
       fees:
         name: Gebühren
         required: false
-        selector: { number: { min: 0, step: 0.000001, mode: box } }
+        selector: { number: { min: 0, mode: box } }
       note:
         name: Notiz
         required: false

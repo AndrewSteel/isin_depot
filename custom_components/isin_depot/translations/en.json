@@ -3,58 +3,193 @@
   "config": {
     "step": {
       "user": {
-        "title": "Aktion auswählen",
+        "title": "Choose an action",
         "menu_options": {
-          "create_depot": "Depot anlegen",
-          "add_instrument": "Instrument (ISIN) hinzufügen",
-          "add_investment": "Investition hinzufügen"
+          "create_depot": "Create depot",
+          "add_instrument": "Add instrument",
+          "add_investment": "Add investment (buy)",
+          "add_sell": "Book a sell",
+          "add_dividend": "Book a dividend",
+          "add_reinvest": "Book a reinvestment",
+          "add_fee": "Book a fee",
+          "add_split": "Book a split"
         }
       },
+
       "create_depot": {
-        "title": "Depot anlegen",
-        "description": "Lege ein neues Depot mit eindeutigem Namen und Basiswährung an.",
-        "data": { "name": "Depotname", "currency": "Basis-Währung" }
-      },
-      "add_instrument": {
-        "title": "Instrument hinzufügen",
-        "description": "Wähle ISIN, Börsenplatz und Währung.",
+        "title": "Create depot",
+        "description": "Create a new depot with a unique name and base currency.",
         "data": {
-          "isin": "ISIN",
-          "exchange_code": "Börsenplatz",
-          "exchange_name": "Börsenplatz (Name)",
-          "currency_sign": "Währungssymbol",
-          "currency_name": "Währung (Name)",
-          "update_interval": "Abrufintervall (Sek.)"
+          "name": "Depot name",
+          "currency": "Base currency"
         }
       },
+
+      "add_instrument_isin": { "title": "Add instrument (ISIN)" },
+      "add_instrument_select": { "title": "Select exchange/currency" },
+
       "add_investment": {
-        "title": "Investment hinzufügen",
-        "description": "Wähle Depot & Instrument und gib Anfangsdaten ein.",
+        "title": "Add investment (buy)",
         "data": {
           "parent_id": "Depot",
           "isin": "ISIN",
-          "instrument_entry_id": "Instrument (ConfigEntry-ID)",
-          "qty": "Menge",
-          "buy_price": "Kaufpreis pro Stück",
-          "fees": "Gebühren gesamt",
-          "buy_date": "Kaufdatum"
+          "instrument_entry_id": "Instrument (ConfigEntry ID)",
+          "qty": "Quantity",
+          "buy_price": "Buy price per unit",
+          "fees": "Fees total",
+          "buy_date": "Buy date"
+        }
+      },
+
+      "add_sell": { "title": "Select depot (sell)" },
+      "add_sell_details": {
+        "title": "Book a sell",
+        "data": {
+          "investment_entry_id": "Investment",
+          "qty": "Quantity",
+          "price": "Sell price per unit",
+          "fees": "Fees total",
+          "date": "Date",
+          "instrument_entry_id": "Instrument (optional)",
+          "note": "Note"
+        }
+      },
+
+      "add_dividend": { "title": "Select depot (dividend)" },
+      "add_dividend_details": {
+        "title": "Book a dividend",
+        "data": {
+          "investment_entry_id": "Investment",
+          "gross": "Gross amount",
+          "fees": "Fees total",
+          "date": "Date",
+          "note": "Note"
+        }
+      },
+
+      "add_reinvest": { "title": "Select depot (reinvest)" },
+      "add_reinvest_details": {
+        "title": "Book a reinvestment",
+        "data": {
+          "investment_entry_id": "Investment",
+          "instrument_entry_id": "Instrument (optional)",
+          "qty": "Quantity",
+          "price": "Price per unit",
+          "fees": "Fees total",
+          "date": "Date",
+          "note": "Note"
+        }
+      },
+
+      "add_fee": { "title": "Select depot (fee)" },
+      "add_fee_details": {
+        "title": "Book a fee",
+        "data": {
+          "investment_entry_id": "Investment",
+          "fees": "Fees total",
+          "date": "Date",
+          "note": "Note"
+        }
+      },
+
+      "add_split": { "title": "Select depot (split)" },
+      "add_split_details": {
+        "title": "Book a split",
+        "data": {
+          "investment_entry_id": "Investment",
+          "factor": "Factor (e.g. 3)",
+          "numerator": "Ratio numerator (e.g. 3)",
+          "denominator": "Ratio denominator (e.g. 1)",
+          "date": "Date",
+          "note": "Note"
         }
       }
     },
+
     "error": {
-      "depot_name_exists": "Ein Depot mit diesem Namen existiert bereits.",
-      "invalid_isin": "Bitte eine gültige 12-stellige ISIN (Buchstaben/Ziffern) eingeben.",
-      "cannot_connect": "ING API derzeit nicht erreichbar.",
-      "no_exchanges": "Keine Börsenplätze/Währungen für diese ISIN gefunden.",
-      "invalid_decimal": "Bitte eine gültige Zahl eingeben.",
-      "invalid_date_required": "Bitte ein Kaufdatum auswählen.",
-      "instrument_not_found": "Instrument nicht gefunden. Bitte neu auswählen.",
-      "tx_force_required": "Transaktionen vorhanden – bitte force=true setzen, um das Anfangslot zu ändern.",
-      "delete_investment_has_tx": "Investment hat Transaktionen – Löschen nur mit force=true möglich.",
-      "no_cascade_delete": "Kaskadierendes Löschen ist deaktiviert. Entferne zuerst abhängige Einträge."
+      "invalid_isin": "Invalid ISIN.",
+      "cannot_connect": "Connection failed.",
+      "no_exchanges": "No exchanges found.",
+      "depot_name_exists": "Depot name already exists.",
+      "invalid_decimal": "Invalid number format.",
+      "invalid_date_required": "Date is required or invalid (YYYY-MM-DD).",
+      "instrument_not_found": "Instrument not found.",
+      "investment_not_found": "Investment not found.",
+      "instrument_isin_mismatch": "Selected price source does not match the investment ISIN.",
+      "sell_exceeds_position": "Sell quantity exceeds available position.",
+      "no_investments_in_depot": "This depot has no investments.",
+      "qty_price_positive_required": "Quantity and price must be positive.",
+      "split_need_factor_or_ratio": "Provide either a split factor OR a valid ratio (numerator and denominator > 0)."
     },
+
     "abort": {
-      "no_depots": "Bitte zuerst ein Depot anlegen."
+      "no_depots": "No depot available. Please create a depot first.",
+      "buy_recorded": "Buy has been recorded.",
+      "sell_recorded": "Sell has been recorded.",
+      "dividend_recorded": "Dividend has been recorded.",
+      "reinvest_recorded": "Reinvestment has been recorded.",
+      "fee_recorded": "Fee has been recorded.",
+      "split_recorded": "Split has been recorded."
+    },
+    "services": {
+      "investment_update": {
+        "name": "Update investment (opening lot)",
+        "description": "Change quantity, buy price, fees or buy date of the opening lot for an investment.",
+        "fields": {
+          "investment_entry_id": { "name": "Investment", "description": "ConfigEntry ID of the investment." },
+          "quantity":           { "name": "Quantity", "description": "Units of the opening lot." },
+          "buy_price":          { "name": "Buy price per unit", "description": "Price per unit of the opening lot." },
+          "fees":               { "name": "Fees total", "description": "Total fees for the opening lot." },
+          "buy_date":           { "name": "Buy date", "description": "YYYY-MM-DD." },
+          "force":              { "name": "Force update", "description": "Override even if transactions exist." }
+        }
+      },
+
+      "investment_delete": {
+        "name": "Delete investment",
+        "description": "Delete an investment. If transactions exist, force is required.",
+        "fields": {
+          "investment_entry_id": { "name": "Investment", "description": "ConfigEntry ID of the investment." },
+          "force":               { "name": "Force delete", "description": "Delete even if transactions exist." },
+          "dry_run":             { "name": "Dry run", "description": "Validate only, do not delete." }
+        }
+      },
+
+      "transaction_add": {
+        "name": "Add transaction",
+        "description": "Add a transaction (BUY/SELL/DIVIDEND/REINVEST/FEE/SPLIT).",
+        "fields": {
+          "investment_entry_id": { "name": "Investment", "description": "ConfigEntry ID of the investment." },
+          "type":                { "name": "Type", "description": "Transaction type (BUY, SELL, DIVIDEND, REINVEST, FEE, SPLIT)." },
+          "date":                { "name": "Date/Time", "description": "Timestamp of the transaction." },
+          "qty":                 { "name": "Quantity", "description": "Units (BUY/SELL/REINVEST)." },
+          "price":               { "name": "Price per unit", "description": "Unit price." },
+          "fees":                { "name": "Fees total", "description": "Total fees for this transaction." },
+          "gross":               { "name": "Gross amount", "description": "Gross payout (DIVIDEND). For REINVEST derived from qty*price if omitted." },
+          "factor":              { "name": "Split factor", "description": "Alternative to ratio (SPLIT)." },
+          "numerator":           { "name": "Ratio numerator", "description": "Numerator of the split ratio." },
+          "denominator":         { "name": "Ratio denominator", "description": "Denominator of the split ratio." },
+          "instrument_entry_id": { "name": "Instrument (optional)", "description": "Optional instrument entry for validation." },
+          "note":                { "name": "Note", "description": "Optional note." },
+          "external_id":         { "name": "External ID (idempotency)", "description": "External identifier for idempotent writes." }
+        }
+      },
+
+      "depot_delete": {
+        "name": "Delete depot",
+        "description": "Cascade delete is disabled. Remove all investments first.",
+        "fields": {
+          "depot_entry_id": { "name": "Depot", "description": "ConfigEntry ID of the depot." }
+        }
+      },
+
+      "instrument_delete": {
+        "name": "Delete instrument",
+        "description": "Cascade delete is disabled. Remove referencing investments first.",
+        "fields": {
+          "instrument_entry_id": { "name": "Instrument", "description": "ConfigEntry ID of the instrument." }
+        }
+      }
     }
   }
 }
