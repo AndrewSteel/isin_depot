@@ -17,6 +17,7 @@ from .const import (
     CONF_ISIN,
     CONF_PARENT_ID,
     DATA_TX_DATA,
+    DATA_TX_STORE,
     DOMAIN,
     ENTRY_TYPE,
     ENTRY_TYPE_DEPOT,
@@ -25,6 +26,7 @@ from .const import (
     SIGNAL_INVESTMENT_CHANGED,
 )
 from .coordinator import get_coordinator_for_instrument  # async factory
+from .helpers_storage import InitialLot
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -148,7 +150,24 @@ def _fifo_realized_pnl_and_remaining(txs: list[dict]) -> tuple[float, float]:
 
 def _calc_position(rec: dict, current_price: float) -> PositionCalc:
     """Compute position aggregates for a record and a current price."""
+    # Start with transactions; prepend Initial-Lot als synthetische BUY
     txs = _sorted_txs(rec)
+
+    il = rec.get("initial_lot") or {}
+    il_qty = _flt(il.get("qty"))
+    il_price = _flt(il.get("price"))
+    il_fees = _flt(il.get("fees"))
+    if il_qty > 0.0:
+        # Leere date → sortiert lexikographisch ganz vorne
+        txs = [
+            {
+                "type": "BUY",
+                "date": "",
+                "qty": il_qty,
+                "price": il_price,
+                "fees": il_fees,
+            }
+        ] + txs
 
     realized_pnl, remaining_qty = _fifo_realized_pnl_and_remaining(txs)
 
@@ -159,7 +178,7 @@ def _calc_position(rec: dict, current_price: float) -> PositionCalc:
         if t == "DIVIDEND" or t == "REINVEST":
             dividends_total += _flt(tx.get("gross"))
 
-    # Sum all fees (any tx.fees)
+    # Sum all fees (any tx.fees) – inkludiert Initial-Lot-Fees via synthetische BUY
     fees_total = sum(_flt(tx.get("fees")) for tx in txs)
 
     market_value = remaining_qty * max(0.0, current_price)
@@ -181,6 +200,34 @@ async def async_setup_entry(
 ) -> None:
     """Create sensors for instrument, depot and investment entries."""
     etype = entry.data.get(ENTRY_TYPE)
+
+    # Beim ersten Setup eines Investments: bootstrap_tx → Store (Initial-Lot + preferred instrument)
+    if etype == ENTRY_TYPE_INVESTMENT:
+        store = hass.data.get(DOMAIN, {}).get(DATA_TX_STORE)
+        if store and not store.get_raw(entry.entry_id):
+            boot = entry.data.get("bootstrap_tx") or {}
+            qty = boot.get("qty") or 0.0
+            price = boot.get("price") or 0.0
+            fees = boot.get("fees") or 0.0
+            buy_date = boot.get("date") or ""
+            if any([qty, price, fees, buy_date]):
+                lot = InitialLot(
+                    qty=float(qty or 0.0),
+                    price=float(price or 0.0),
+                    fees=float(fees or 0.0),
+                    buy_date=str(buy_date or ""),
+                )
+                store.set_initial_lot(entry.entry_id, lot)
+                # preferred instrument in meta setzen
+                inst_pref = entry.data.get("instrument_entry_id_preferred") or boot.get(
+                    "instrument_entry_id"
+                )
+                rec = store.get_raw(entry.entry_id)
+                if inst_pref and rec is not None:
+                    rec.setdefault("meta", {})["instrument_entry_id_preferred"] = (
+                        inst_pref
+                    )
+                await store.async_save()
 
     entities: list[SensorEntity] = []
 
@@ -359,11 +406,10 @@ class _InvestmentBase(SensorEntity):
             self.hass, SIGNAL_INVESTMENT_CHANGED, _on_investment_changed
         )
 
-        # Also listen to price updates of the current preferred instrument
-        store = self.hass.data.get(DOMAIN, {}).get(DATA_TX_DATA, {})
-        pref_id = _preferred_instrument_id(store, self.entry.entry_id)
-        if pref_id:
-            coord = self._coordinator_from_registry(pref_id)
+        # Listen to price updates of the instrument we actually use (preferred or fallback)
+        price, inst_id, _ = self._current_price_and_source()
+        if inst_id:
+            coord = self._coordinator_from_registry(inst_id)
             if coord:
                 coord.async_add_listener(self._on_price_update)
 
@@ -375,11 +421,10 @@ class _InvestmentBase(SensorEntity):
                 pass
             self._unsub = None
 
-        # Detach from coordinator (synchronous lookup)
-        store = self.hass.data.get(DOMAIN, {}).get(DATA_TX_DATA, {})
-        pref_id = _preferred_instrument_id(store, self.entry.entry_id)
-        if pref_id:
-            coord = self._coordinator_from_registry(pref_id)
+        # Detach from coordinator (synchronous lookup) for whichever instrument was used
+        _, inst_id, _ = self._current_price_and_source()
+        if inst_id:
+            coord = self._coordinator_from_registry(inst_id)
             if coord:
                 try:
                     coord.async_remove_listener(self._on_price_update)

@@ -1,144 +1,297 @@
-isin_depot:
-  investment_buy:
-    name: Investment kaufen (Convenience)
-    description: Legt falls nötig das Investment an und fügt eine BUY-Transaktion hinzu.
-    fields:
-      depot_entry_id: { name: Depot, required: true, selector: { text: {} } }
-      isin:           { name: ISIN,  required: true, selector: { text: {} } }
-      qty:            { name: Menge, required: true, selector: { number: { min: 0, mode: box } } }
-      price:          { name: Kaufpreis je Stück, required: true, selector: { number: { min: 0, mode: box } } }
-      fees:           { name: Gebühren gesamt, required: false, default: 0, selector: { number: { min: 0, mode: box } } }
-      date:           { name: Datum, required: true, selector: { date: {} } }
-      instrument_entry_id: { name: Instrument (optional), required: false, selector: { text: {} } }
+investment_buy:
+  name: Investment kaufen (Convenience)
+  description: Legt falls nötig das Investment an und fügt eine BUY-Transaktion hinzu.
+  fields:
+    depot_name:
+      name: Depot
+      description: Name des Depots (so wie in der Integration angezeigt)
+      required: true
+      selector:
+        text: {}
+    isin:
+      name: ISIN
+      required: true
+      selector:
+        text: {}
+    qty:
+      name: Menge
+      required: true
+      selector:
+        number:
+          min: 0
+          mode: box
+    price:
+      name: Kaufpreis je Stück
+      required: true
+      selector:
+        number:
+          min: 0
+          mode: box
+    fees:
+      name: Gebühren gesamt
+      required: false
+      default: 0
+      selector:
+        number:
+          min: 0
+          mode: box
+    date:
+      name: Datum
+      required: true
+      selector:
+        date: {}
 
-  investment_sell:
-    name: Investment verkaufen (Convenience)
-    description: Fügt eine SELL-Transaktion hinzu (per investment_entry_id oder Depot+ISIN).
-    fields:
-      investment_entry_id: { name: Investment (optional), required: false, selector: { text: {} } }
-      depot_entry_id:      { name: Depot (wenn kein Investment angegeben), required: false, selector: { text: {} } }
-      isin:                { name: ISIN (wenn kein Investment angegeben),  required: false, selector: { text: {} } }
-      qty:                 { name: Menge, required: true, selector: { number: { min: 0, mode: box } } }
-      price:               { name: Verkaufspreis je Stück, required: true, selector: { number: { min: 0, mode: box } } }
-      fees:                { name: Gebühren gesamt, required: false, default: 0, selector: { number: { min: 0, mode: box } } }
-      date:                { name: Datum, required: true, selector: { date: {} } }
-      instrument_entry_id: { name: Instrument (optional), required: false, selector: { text: {} } }
+investment_sell:
+  name: Investment verkaufen (Convenience)
+  description: Fügt eine SELL-Transaktion hinzu (per investment_entry_id oder Depot+ISIN).
+  fields:
+    depot_name:
+      name: Depot
+      description: Name des Depots (so wie in der Integration angezeigt)
+      required: true
+      selector:
+        text: {}
+    isin:
+      name: ISIN
+      required: true
+      selector:
+        text: {}
+    qty:
+      name: Menge
+      required: true
+      selector:
+        number:
+          min: 0
+          mode: box
+    price:
+      name: Verkaufspreis je Stück
+      required: true
+      selector:
+        number:
+          min: 0
+          mode: box
+    fees:
+      name: Gebühren gesamt
+      required: false
+      default: 0
+      selector:
+        number:
+          min: 0
+          mode: box
+    date:
+      name: Datum
+      required: true
+      selector:
+        date: {}
 
-  investment_dividend:
-    name: Dividende buchen (Convenience)
-    description: Fügt eine DIVIDEND-Transaktion hinzu.
-    fields:
-      investment_entry_id: { name: Investment, required: true, selector: { text: {} } }
-      gross:  { name: Bruttobetrag, required: true, selector: { number: { min: 0, mode: box } } }
-      fees:   { name: Gebühren,     required: false, default: 0, selector: { number: { min: 0, mode: box } } }
-      date:   { name: Datum,        required: true, selector: { date: {} } }
-      note:   { name: Notiz,        required: false, selector: { text: {} } }
+investment_dividend:
+  name: Dividende buchen (Convenience)
+  description: Fügt eine DIVIDEND-Transaktion hinzu.
+  fields:
+    depot_name:
+      name: Depot
+      description: Name des Depots (so wie in der Integration angezeigt)
+      required: true
+      selector:
+        text: {}
+    isin:
+      name: ISIN
+      required: true
+      selector:
+        text: {}
+    gross:
+      name: Bruttobetrag
+      required: true
+      selector:
+        number:
+          min: 0
+          mode: box
+    fees:
+      name: Gebühren
+      required: true
+      default: 0.0
+      selector:
+        number:
+          min: 0
+          mode: box
+    date:
+      name: Datum
+      required: true
+      selector:
+        date: {}
+    note:
+      name: Notiz
+      required: false
+      selector:
+        text: {}
 
-  investment_set_preferred:
-    name: Bevorzugtes Instrument setzen
-    description: Hinterlegt das bevorzugte Instrument (Preisquelle) für ein Investment.
-    fields:
-      investment_entry_id: { name: Investment, required: true, selector: { text: {} } }
-      instrument_entry_id: { name: Instrument, required: true, selector: { text: {} } }
+investment_set_preferred:
+  name: Bevorzugtes Instrument setzen
+  description: Hinterlegt das bevorzugte Instrument (Preisquelle) für ein Investment.
+  fields:
+    investment_entry_id:
+      name: Investment
+      required: true
+      selector:
+        text: {}
+    instrument_entry_id:
+      name: Instrument
+      required: true
+      selector:
+        text: {}
 
-  investment_update:
-    name: Investment aktualisieren (Anfangslot)
-    description: Ändert Menge, Kaufpreis, Gebühren oder Kaufdatum des Anfangslots eines Investments.
-    fields:
-      investment_entry_id:
-        name: Investment
-        description: ConfigEntry-ID des Investments
-        required: true
-        selector: { text: {} }
-      quantity:
-        name: Menge
-        required: false
-        selector: { number: { min: 0, mode: box } }
-      buy_price:
-        name: Kaufpreis pro Stück
-        required: false
-        selector: { number: { min: 0, mode: box } }
-      fees:
-        name: Gebühren (gesamt)
-        required: false
-        selector: { number: { min: 0, mode: box } }
-      buy_date:
-        name: Kaufdatum
-        required: false
-        selector: { date: {} }
-      force:
-        name: Änderungen trotz vorhandener Transaktionen erzwingen
-        required: false
-        default: false
-        selector: { boolean: {} }
+investment_update:
+  name: Investment aktualisieren (Anfangslot)
+  description: Ändert Menge, Kaufpreis, Gebühren oder Kaufdatum des Anfangslots eines Investments.
+  fields:
+    depot_name:
+      name: Depot
+      description: Name des Depots (so wie in der Integration angezeigt)
+      required: true
+      selector:
+        text: {}
+    isin:
+      name: ISIN
+      required: true
+      selector:
+        text: {}
+    quantity:
+      name: Menge
+      required: false
+      selector:
+        number:
+          min: 0
+          mode: box
+    buy_price:
+      name: Kaufpreis pro Stück
+      required: false
+      selector:
+        number:
+          min: 0
+          mode: box
+    fees:
+      name: Gebühren (gesamt)
+      required: false
+      selector:
+        number:
+          min: 0
+          mode: box
+    buy_date:
+      name: Kaufdatum
+      required: false
+      selector:
+        date: {}
+    force:
+      name: Änderungen trotz vorhandener Transaktionen erzwingen
+      required: false
+      default: false
+      selector:
+        boolean: {}
 
-  investment_delete:
-    name: Investment löschen
-    description: Löscht ein Investment. Wenn Transaktionen existieren, ist force erforderlich.
-    fields:
-      investment_entry_id:
-        name: Investment
-        required: true
-        selector: { text: {} }
-      force:
-        name: Löschen erzwingen
-        required: false
-        default: false
-        selector: { boolean: {} }
-      dry_run:
-        name: Probelauf (nur prüfen)
-        required: false
-        default: false
-        selector: { boolean: {} }
+investment_delete:
+  name: Investment löschen
+  description: Löscht ein Investment. Wenn Transaktionen existieren, ist force erforderlich.
+  fields:
+    depot_name:
+      name: Depot
+      description: Name des Depots (so wie in der Integration angezeigt)
+      required: true
+      selector:
+        text: {}
+    isin:
+      name: ISIN
+      required: true
+      selector:
+        text: {}
+    force:
+      name: Löschen erzwingen
+      required: false
+      default: false
+      selector:
+        boolean: {}
+    dry_run:
+      name: Probelauf (nur prüfen)
+      required: false
+      default: false
+      selector:
+        boolean: {}
 
-  transaction_add:
-    name: Transaktion hinzufügen
-    description: Fügt eine Transaktion hinzu (BUY/SELL/DIVIDEND/REINVEST/FEE/SPLIT).
-    fields:
-      investment_entry_id: { name: Investment, required: true, selector: { text: {} } }
-      type:
-        name: Typ
-        required: true
-        selector:
-          select:
-            options: [BUY, SELL, DIVIDEND, REINVEST, FEE, SPLIT]
-      date:
-        name: Datum/Zeit
-        required: true
-        selector: { datetime: {} }
-      qty:
-        name: Menge
-        required: false
-        selector: { number: { min: 0, mode: box } }
-      price:
-        name: Preis pro Stück
-        required: false
-        selector: { number: { min: 0, mode: box } }
-      gross:
-        name: Bruttobetrag (z. B. Dividende)
-        required: false
-        selector: { number: { min: 0, mode: box } }
-      fees:
-        name: Gebühren
-        required: false
-        selector: { number: { min: 0, mode: box } }
-      note:
-        name: Notiz
-        required: false
-        selector: { text: {} }
-      ext_id:
-        name: Externe ID (Idempotenz)
-        required: false
-        selector: { text: {} }
+transaction_add:
+  name: Transaktion hinzufügen
+  description: Fügt eine Transaktion hinzu (BUY/SELL/DIVIDEND/REINVEST/FEE/SPLIT).
+  fields:
+    depot_name:
+      name: Depot
+      description: Name des Depots (so wie in der Integration angezeigt)
+      required: true
+      selector:
+        text: {}
+    isin:
+      name: ISIN
+      required: true
+      selector:
+        text: {}
+    type:
+      name: Typ
+      required: true
+      selector:
+        select:
+          options: [BUY, SELL, DIVIDEND, REINVEST, FEE, SPLIT]
+    date:
+      name: Datum/Zeit
+      required: true
+      selector:
+        datetime: {}
+    qty:
+      name: Menge
+      required: false
+      selector:
+        number:
+          min: 0
+          mode: box
+    price:
+      name: Preis pro Stück
+      required: false
+      selector:
+        number:
+          min: 0
+          mode: box
+    gross:
+      name: Bruttobetrag (z. B. Dividende)
+      required: false
+      selector:
+        number:
+          min: 0
+          mode: box
+    fees:
+      name: Gebühren
+      required: false
+      selector:
+        number:
+          min: 0
+          mode: box
+    note:
+      name: Notiz
+      required: false
+      selector:
+        text: {}
 
-  depot_delete:
-    name: Depot löschen
-    description: Kaskadierendes Löschen ist deaktiviert. Bitte erst alle Investments entfernen.
-    fields:
-      depot_entry_id: { name: Depot, required: true, selector: { text: {} } }
+depot_delete:
+  name: Depot löschen
+  description: Kaskadierendes Löschen ist deaktiviert. Bitte erst alle Investments entfernen.
+  fields:
+    depot_name:
+      name: Depot
+      required: true
+      selector:
+        text: {}
 
-  instrument_delete:
-    name: Instrument löschen
-    description: Kaskadierendes Löschen ist deaktiviert. Bitte erst alle referenzierenden Investments entfernen.
-    fields:
-      instrument_entry_id: { name: Instrument, required: true, selector: { text: {} } }
+instrument_delete:
+  name: Instrument löschen
+  description: Kaskadierendes Löschen ist deaktiviert. Bitte erst alle referenzierenden Investments entfernen.
+  fields:
+    isin:
+      name: ISIN
+      required: true
+      selector:
+        text: {}

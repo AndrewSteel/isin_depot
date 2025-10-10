@@ -805,15 +805,9 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                         options=inst_opts, mode=SelectSelectorMode.DROPDOWN
                     )
                 ),
-                vol.Required("qty"): NumberSelector(
-                    NumberSelectorConfig(mode=NumberSelectorMode.BOX)
-                ),
-                vol.Required("price"): NumberSelector(
-                    NumberSelectorConfig(mode=NumberSelectorMode.BOX)
-                ),
-                vol.Required("fees", default=0.0): NumberSelector(
-                    NumberSelectorConfig(mode=NumberSelectorMode.BOX)
-                ),
+                vol.Required("qty"): TextSelector(TextSelectorConfig(type="text")),
+                vol.Required("price"): TextSelector(TextSelectorConfig(type="text")),
+                vol.Required("fees"): TextSelector(TextSelectorConfig(type="text")),
                 vol.Required("date", default=date.today().isoformat()): DateSelector(),
                 vol.Optional("note"): TextSelector(TextSelectorConfig(type="text")),
             }
@@ -821,9 +815,9 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
 
         if user_input is not None:
             try:
-                qty = float(user_input.get("qty"))
-                price = float(user_input.get("price"))
-                fees = float(user_input.get("fees") or 0.0)
+                qty = _parse_float(self.hass, user_input.get("qty"))
+                price = _parse_float(self.hass, user_input.get("price"))
+                fees = _parse_float(self.hass, user_input.get("fees") or 0.0)
                 d = str(user_input.get("date") or "").strip()
                 _ = date.fromisoformat(d) if d else None
                 if qty <= 0 or price <= 0:
