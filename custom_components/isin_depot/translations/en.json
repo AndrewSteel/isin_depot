@@ -130,66 +130,6 @@
       "reinvest_recorded": "Reinvestment has been recorded.",
       "fee_recorded": "Fee has been recorded.",
       "split_recorded": "Split has been recorded."
-    },
-    "services": {
-      "investment_update": {
-        "name": "Update investment (opening lot)",
-        "description": "Change quantity, buy price, fees or buy date of the opening lot for an investment.",
-        "fields": {
-          "investment_entry_id": { "name": "Investment", "description": "ConfigEntry ID of the investment." },
-          "quantity":           { "name": "Quantity", "description": "Units of the opening lot." },
-          "buy_price":          { "name": "Buy price per unit", "description": "Price per unit of the opening lot." },
-          "fees":               { "name": "Fees total", "description": "Total fees for the opening lot." },
-          "buy_date":           { "name": "Buy date", "description": "YYYY-MM-DD." },
-          "force":              { "name": "Force update", "description": "Override even if transactions exist." }
-        }
-      },
-
-      "investment_delete": {
-        "name": "Delete investment",
-        "description": "Delete an investment. If transactions exist, force is required.",
-        "fields": {
-          "investment_entry_id": { "name": "Investment", "description": "ConfigEntry ID of the investment." },
-          "force":               { "name": "Force delete", "description": "Delete even if transactions exist." },
-          "dry_run":             { "name": "Dry run", "description": "Validate only, do not delete." }
-        }
-      },
-
-      "transaction_add": {
-        "name": "Add transaction",
-        "description": "Add a transaction (BUY/SELL/DIVIDEND/REINVEST/FEE/SPLIT).",
-        "fields": {
-          "investment_entry_id": { "name": "Investment", "description": "ConfigEntry ID of the investment." },
-          "type":                { "name": "Type", "description": "Transaction type (BUY, SELL, DIVIDEND, REINVEST, FEE, SPLIT)." },
-          "date":                { "name": "Date/Time", "description": "Timestamp of the transaction." },
-          "qty":                 { "name": "Quantity", "description": "Units (BUY/SELL/REINVEST)." },
-          "price":               { "name": "Price per unit", "description": "Unit price." },
-          "fees":                { "name": "Fees total", "description": "Total fees for this transaction." },
-          "gross":               { "name": "Gross amount", "description": "Gross payout (DIVIDEND). For REINVEST derived from qty*price if omitted." },
-          "factor":              { "name": "Split factor", "description": "Alternative to ratio (SPLIT)." },
-          "numerator":           { "name": "Ratio numerator", "description": "Numerator of the split ratio." },
-          "denominator":         { "name": "Ratio denominator", "description": "Denominator of the split ratio." },
-          "instrument_entry_id": { "name": "Instrument (optional)", "description": "Optional instrument entry for validation." },
-          "note":                { "name": "Note", "description": "Optional note." },
-          "external_id":         { "name": "External ID (idempotency)", "description": "External identifier for idempotent writes." }
-        }
-      },
-
-      "depot_delete": {
-        "name": "Delete depot",
-        "description": "Cascade delete is disabled. Remove all investments first.",
-        "fields": {
-          "depot_entry_id": { "name": "Depot", "description": "ConfigEntry ID of the depot." }
-        }
-      },
-
-      "instrument_delete": {
-        "name": "Delete instrument",
-        "description": "Cascade delete is disabled. Remove referencing investments first.",
-        "fields": {
-          "instrument_entry_id": { "name": "Instrument", "description": "ConfigEntry ID of the instrument." }
-        }
-      }
     }
   }
 }

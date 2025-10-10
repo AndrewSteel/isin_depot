@@ -130,67 +130,6 @@
       "reinvest_recorded": "Wiederanlage wurde gebucht.",
       "fee_recorded": "Gebühr wurde gebucht.",
       "split_recorded": "Split wurde gebucht."
-    },
-
-    "services": {
-      "investment_update": {
-        "name": "Investment aktualisieren (Anfangslot)",
-        "description": "Ändert Menge, Kaufpreis, Gebühren oder Kaufdatum des Anfangslots eines Investments.",
-        "fields": {
-          "investment_entry_id": { "name": "Investment", "description": "ConfigEntry-ID des Investments." },
-          "quantity":           { "name": "Menge", "description": "Stückzahl des Anfangslots." },
-          "buy_price":          { "name": "Kaufpreis je Stück", "description": "Preis pro Stück des Anfangslots." },
-          "fees":               { "name": "Gebühren gesamt", "description": "Gesamte Gebühren für den Anfangslot." },
-          "buy_date":           { "name": "Kaufdatum", "description": "YYYY-MM-DD." },
-          "force":              { "name": "Änderung erzwingen", "description": "Auch bei vorhandenen Transaktionen aktualisieren." }
-        }
-      },
-
-      "investment_delete": {
-        "name": "Investment löschen",
-        "description": "Löscht ein Investment. Wenn Transaktionen existieren, ist 'Erzwingen' erforderlich.",
-        "fields": {
-          "investment_entry_id": { "name": "Investment", "description": "ConfigEntry-ID des Investments." },
-          "force":               { "name": "Löschen erzwingen", "description": "Auch bei vorhandenen Transaktionen löschen." },
-          "dry_run":             { "name": "Probelauf", "description": "Nur prüfen, nicht löschen." }
-        }
-      },
-
-      "transaction_add": {
-        "name": "Transaktion hinzufügen",
-        "description": "Fügt eine Transaktion hinzu (BUY/SELL/DIVIDEND/REINVEST/FEE/SPLIT).",
-        "fields": {
-          "investment_entry_id": { "name": "Investment", "description": "ConfigEntry-ID des Investments." },
-          "type":                { "name": "Typ", "description": "Transaktionstyp (BUY, SELL, DIVIDEND, REINVEST, FEE, SPLIT)." },
-          "date":                { "name": "Datum/Zeit", "description": "Zeitstempel der Transaktion." },
-          "qty":                 { "name": "Menge", "description": "Stückzahl (BUY/SELL/REINVEST)." },
-          "price":               { "name": "Preis je Stück", "description": "Stückpreis." },
-          "fees":                { "name": "Gebühren gesamt", "description": "Gesamte Gebühren der Transaktion." },
-          "gross":               { "name": "Bruttobetrag", "description": "Bruttoausschüttung (DIVIDEND). Bei REINVEST aus Menge*Preis abgeleitet, falls nicht gesetzt." },
-          "factor":              { "name": "Split-Faktor", "description": "Alternative zum Verhältnis (SPLIT)." },
-          "numerator":           { "name": "Zähler", "description": "Zähler des Split-Verhältnisses." },
-          "denominator":         { "name": "Nenner", "description": "Nenner des Split-Verhältnisses." },
-          "instrument_entry_id": { "name": "Instrument (optional)", "description": "Optionales Instrument zur Plausibilitätsprüfung." },
-          "note":                { "name": "Notiz", "description": "Optionale Notiz." },
-          "external_id":         { "name": "Externe ID (Idempotenz)", "description": "Externer Bezeichner für idempotente Schreibvorgänge." }
-        }
-      },
-
-      "depot_delete": {
-        "name": "Depot löschen",
-        "description": "Kaskadierendes Löschen ist deaktiviert. Bitte zuerst alle Investments entfernen.",
-        "fields": {
-          "depot_entry_id": { "name": "Depot", "description": "ConfigEntry-ID des Depots." }
-        }
-      },
-
-      "instrument_delete": {
-        "name": "Instrument löschen",
-        "description": "Kaskadierendes Löschen ist deaktiviert. Bitte zuerst referenzierende Investments entfernen.",
-        "fields": {
-          "instrument_entry_id": { "name": "Instrument", "description": "ConfigEntry-ID des Instruments." }
-        }
-      }
     }
   }
 }

@@ -270,28 +270,217 @@ transaction_add:
         number:
           min: 0
           mode: box
+    ext_id:
+      name: Beleg-ID (ext_id)
+      description: "Eigene Beleg-ID."
+      required: false
+      selector:
+        text:
     note:
       name: Notiz
       required: false
       selector:
         text: {}
 
-depot_delete:
-  name: Depot löschen
-  description: Kaskadierendes Löschen ist deaktiviert. Bitte erst alle Investments entfernen.
+transaction_show:
+  name: Transaktionen anzeigen
+  description: "Gibt Initial-Lot (vorangestellt) und die Transaktionsliste für ein Investment zurück."
   fields:
     depot_name:
       name: Depot
+      description: "Titel des Depots (genau wie in der Integration angezeigt)."
+      required: true
+      example: "Mein Depot"
+      selector:
+        text:
+    isin:
+      name: ISIN
+      required: true
+      example: "IE00B3F81G20"
+      selector:
+        text:
+
+transaction_update:
+  name: Transaktion ändern
+  description: "Ändert eine bestehende Transaktion. Identifikation bevorzugt per transaction_id, alternativ per ext_id (optional mit date zur Eindeutigkeit)."
+  fields:
+    # ── Ziel-Investment in Klartext ──────────────────────────────────────────────
+    depot_name:
+      name: Depot
+      description: "Titel des Depots (genau wie in der Integration angezeigt)."
+      required: true
+      example: "Mein Depot"
+      selector:
+        text:
+    isin:
+      name: ISIN
+      required: true
+      example: "IE00B3F81G20"
+      selector:
+        text:
+    # ── Identifikation der Transaktion (einer von beiden Wegen) ─────────────────
+    transaction_id:
+      name: Transaktions-ID
+      description: "Bevorzugt. UUID, wird bei transaction_show zurückgegeben."
+      required: false
+      selector:
+        text:
+    ext_id:
+      name: Beleg-ID (ext_id)
+      description: "Alternative Identifikation über deine externe/Beleg-ID."
+      required: false
+      selector:
+        text:
+    date:
+      name: Datum (Filter zu ext_id)
+      description: "Optional zur Eindeutigkeit, wenn ext_id mehrfach vorkommt."
+      required: false
+      selector:
+        date:
+    # ── Änderbare Felder (alle optional; nur gesetzte Felder werden aktualisiert) ─
+    type:
+      name: Typ
+      required: false
+      selector:
+        select:
+          options:
+            - BUY
+            - SELL
+            - DIVIDEND
+            - REINVEST
+            - FEE
+            - SPLIT
+    qty:
+      name: Stückzahl
+      required: false
+      selector:
+        number:
+          min: 0
+          mode: box
+    price:
+      name: Preis / Stück
+      required: false
+      selector:
+        number:
+          min: 0
+          mode: box
+    gross:
+      name: Bruttobetrag
+      required: false
+      selector:
+        number:
+          min: 0
+          mode: box
+    fees:
+      name: Gebühren gesamt
+      required: false
+      selector:
+        number:
+          min: 0
+          mode: box
+    factor:
+      name: Split-Faktor
+      required: false
+      selector:
+        number:
+          min: 0
+          mode: box
+    numerator:
+      name: Split Zähler
+      required: false
+      selector:
+        number:
+          min: 1
+          mode: box
+    denominator:
+      name: Split Nenner
+      required: false
+      selector:
+        number:
+          min: 1
+          mode: box
+    note:
+      name: Notiz
+      required: false
+      selector:
+        text:
+    ext_id_new:
+      name: Neue Beleg-ID (ext_id)
+      description: "Setzt eine neue ext_id. (Wenn gesetzt, überschreibt ext_id)"
+      required: false
+      selector:
+        text:
+
+transaction_delete:
+  name: Transaktion löschen
+  description: "Löscht eine bestehende Transaktion. Identifikation bevorzugt per transaction_id, alternativ per ext_id (optional mit date zur Eindeutigkeit)."
+  fields:
+    # ── Ziel-Investment in Klartext ──────────────────────────────────────────────
+    depot_name:
+      name: Depot
+      description: "Titel des Depots (genau wie in der Integration angezeigt)."
+      required: true
+      example: "Mein Depot"
+      selector:
+        text:
+    isin:
+      name: ISIN
+      required: true
+      example: "IE00B3F81G20"
+      selector:
+        text:
+    # ── Identifikation der Transaktion (einer von beiden Wegen) ─────────────────
+    transaction_id:
+      name: Transaktions-ID
+      description: "Bevorzugt. UUID, wird bei transaction_show zurückgegeben."
+      required: false
+      selector:
+        text:
+    ext_id:
+      name: Beleg-ID (ext_id)
+      description: "Alternative Identifikation über deine externe/Beleg-ID."
+      required: false
+      selector:
+        text:
+    date:
+      name: Datum (Filter zu ext_id)
+      description: "Optional zur Eindeutigkeit, wenn ext_id mehrfach vorkommt."
+      required: false
+      selector:
+        date:
+
+depot_delete:
+  name: Delete depot
+  description: "Deletes a depot by its unique name if it has no investments."
+  fields:
+    depot_name:
+      name: Depot name
+      description: "The unique title of the depot, exactly as shown in the integration."
       required: true
       selector:
-        text: {}
+        text:
 
 instrument_delete:
-  name: Instrument löschen
-  description: Kaskadierendes Löschen ist deaktiviert. Bitte erst alle referenzierenden Investments entfernen.
+  name: Delete instrument
+  description: "Deletes an instrument by ISIN + exchange_code + currency_sign if it is not referenced by any investment."
   fields:
     isin:
       name: ISIN
       required: true
+      example: "IE00B3F81G20"
       selector:
-        text: {}
+        text:
+    exchange_code:
+      name: Exchange code
+      description: "Your exchange identifier (matches the integration's exchange_code)."
+      required: true
+      example: "XETR"
+      selector:
+        text:
+    currency_sign:
+      name: Currency sign
+      description: "Display sign of the currency, e.g. €, $ (matches currency_sign in the instrument)."
+      required: true
+      example: "€"
+      selector:
+        text:

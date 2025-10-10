@@ -153,7 +153,7 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             ],
         )
 
-    # -------- Depot creation (unchanged) --------
+    # -------- Depot creation --------
     async def async_step_create_depot(
         self, user_input: dict[str, Any] | None = None
     ) -> FlowResult:
@@ -394,7 +394,6 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 )
                 self._abort_if_unique_id_configured()
 
-                # ---- Title for first line (sorting): localized prefix + ISIN (EX · CCY)
                 prefix = _localize(self.hass, "instrument_prefix")
                 title = f"{prefix}: {self._isin} ({ex_code} · {ccy_sign})"
 
@@ -439,6 +438,8 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 vol.Required(
                     "buy_date", default=date.today().isoformat()
                 ): DateSelector(),
+                vol.Optional("ext_id"): TextSelector(TextSelectorConfig(type="text")),
+                vol.Optional("note"): TextSelector(TextSelectorConfig(type="text")),
             }
         )
 
@@ -477,6 +478,8 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                                 "price": price,
                                 "fees": fees,
                                 "instrument_entry_id": inst_entry_id,
+                                "ext_id": user_input.get("ext_id"),
+                                "note": user_input.get("note"),
                             },
                             blocking=True,
                         )
@@ -494,10 +497,11 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                             "price": price,
                             "fees": fees,
                             "instrument_entry_id": inst_entry_id,
+                            "ext_id": user_input.get("ext_id"),
+                            "note": user_input.get("note"),
                         },
                     }
 
-                    # ---- Title for first line (sorting): "<Depot> · <ISIN>"
                     title = f"{_depot_title(self.hass, depot_id)} · {isin}"
 
                     await self.async_set_unique_id(f"investment:{depot_id}:{isin}")
@@ -581,6 +585,8 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 vol.Required(
                     "sell_date", default=date.today().isoformat()
                 ): DateSelector(),
+                vol.Optional("ext_id"): TextSelector(TextSelectorConfig(type="text")),
+                vol.Optional("note"): TextSelector(TextSelectorConfig(type="text")),
             }
         )
 
@@ -625,6 +631,8 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                             "price": price,
                             "fees": fees,
                             "instrument_entry_id": inst_id,
+                            "ext_id": user_input.get("ext_id"),
+                            "note": user_input.get("note"),
                         },
                         blocking=True,
                     )
@@ -701,6 +709,8 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 vol.Required("gross"): TextSelector(TextSelectorConfig(type="text")),
                 vol.Required("fees"): TextSelector(TextSelectorConfig(type="text")),
                 vol.Required("date", default=date.today().isoformat()): DateSelector(),
+                vol.Optional("ext_id"): TextSelector(TextSelectorConfig(type="text")),
+                vol.Optional("note"): TextSelector(TextSelectorConfig(type="text")),
             }
         )
 
@@ -726,6 +736,8 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                         "gross": gross,
                         "fees": fees,
                         "instrument_entry_id": inst_id,
+                        "ext_id": user_input.get("ext_id"),
+                        "note": user_input.get("note"),
                     },
                     blocking=True,
                 )
@@ -735,10 +747,7 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             step_id="add_dividend_details", data_schema=schema, errors=errors
         )
 
-    # --- REINVEST (Menüpunkt ergänzen) ---
-    # In async_step_user die Menü-Option hinzufügen (falls noch nicht):
-    # "add_reinvest",
-
+    # -------- REINVEST --------
     async def async_step_add_reinvest(
         self, user_input: dict[str, Any] | None = None
     ) -> FlowResult:
@@ -799,7 +808,6 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                         options=inv_opts, mode=SelectSelectorMode.DROPDOWN
                     )
                 ),
-                # optional: explizites Instrument zur Plausibilitätsprüfung ISIN==ISIN
                 vol.Optional("instrument_entry_id"): SelectSelector(
                     SelectSelectorConfig(
                         options=inst_opts, mode=SelectSelectorMode.DROPDOWN
@@ -809,6 +817,7 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 vol.Required("price"): TextSelector(TextSelectorConfig(type="text")),
                 vol.Required("fees"): TextSelector(TextSelectorConfig(type="text")),
                 vol.Required("date", default=date.today().isoformat()): DateSelector(),
+                vol.Optional("ext_id"): TextSelector(TextSelectorConfig(type="text")),
                 vol.Optional("note"): TextSelector(TextSelectorConfig(type="text")),
             }
         )
@@ -829,8 +838,6 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             else:
                 inv_id = user_input.get("investment_entry_id")
                 inst_id = user_input.get("instrument_entry_id")
-
-                # (optional) ISIN-Abgleich zwischen Investment und Instrument
                 if inst_id:
                     inv_entry = next(
                         (e for e in inv_entries if e.entry_id == inv_id), None
@@ -851,9 +858,7 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                             errors["base"] = "instrument_isin_mismatch"
 
                 if not errors:
-                    # Wichtig: gross = qty * price (Bruttoausschüttung VOR Gebühren)
                     gross = qty * price
-
                     await self.hass.services.async_call(
                         DOMAIN,
                         "transaction_add",
@@ -866,6 +871,7 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                             "fees": fees,
                             "gross": gross,
                             "instrument_entry_id": inst_id,
+                            "ext_id": user_input.get("ext_id"),
                             "note": user_input.get("note"),
                         },
                         blocking=True,
@@ -930,6 +936,7 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 ),
                 vol.Required("fees"): TextSelector(TextSelectorConfig(type="text")),
                 vol.Required("date", default=date.today().isoformat()): DateSelector(),
+                vol.Optional("ext_id"): TextSelector(TextSelectorConfig(type="text")),
                 vol.Optional("note"): TextSelector(TextSelectorConfig(type="text")),
             }
         )
@@ -945,7 +952,6 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 errors["base"] = "invalid_decimal"
             else:
                 inv_id = user_input.get("investment_entry_id")
-                note = user_input.get("note")
                 await self.hass.services.async_call(
                     DOMAIN,
                     "transaction_add",
@@ -954,7 +960,8 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                         "type": "FEE",
                         "date": d,
                         "fees": fees,
-                        "note": note,
+                        "ext_id": user_input.get("ext_id"),
+                        "note": user_input.get("note"),
                     },
                     blocking=True,
                 )
@@ -985,7 +992,7 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         )
         if user_input is not None:
             depot_id = user_input[CONF_PARENT_ID]
-            self._sell_depot_id = depot_id  # wiederverwenden
+            self._sell_depot_id = depot_id
             if not _investments_of_depot(self.hass, depot_id):
                 return self.async_abort(reason="no_investments_in_depot")
             return await self.async_step_add_split_details()
@@ -1016,7 +1023,6 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                         options=inv_opts, mode=SelectSelectorMode.DROPDOWN
                     )
                 ),
-                # Eines von beidem: factor ODER numerator/denominator
                 vol.Optional("factor"): TextSelector(TextSelectorConfig(type="text")),
                 vol.Optional("numerator"): TextSelector(
                     TextSelectorConfig(type="text")
@@ -1025,6 +1031,7 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                     TextSelectorConfig(type="text")
                 ),
                 vol.Required("date", default=date.today().isoformat()): DateSelector(),
+                vol.Optional("ext_id"): TextSelector(TextSelectorConfig(type="text")),
                 vol.Optional("note"): TextSelector(TextSelectorConfig(type="text")),
             }
         )
@@ -1055,6 +1062,7 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                         "type": "SPLIT",
                         "date": d,
                         "note": user_input.get("note"),
+                        "ext_id": user_input.get("ext_id"),
                     }
                     if factor > 0.0:
                         payload["factor"] = factor
@@ -1087,5 +1095,4 @@ class OptionsFlowFactory(config_entries.OptionsFlow):
     async def async_step_init(
         self, user_input: dict[str, Any] | None = None
     ) -> FlowResult:
-        # Options bleiben hier bewusst schlank; alle echten Änderungen über Services.
         return self.async_create_entry(title="", data={})

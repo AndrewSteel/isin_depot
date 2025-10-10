@@ -14,6 +14,7 @@ from .const import (
     DOMAIN,
     ENTRY_TYPE,
     ENTRY_TYPE_DEPOT,
+    ENTRY_TYPE_INSTRUMENT,
     ENTRY_TYPE_INVESTMENT,
     SIGNAL_DEPOT_CHANGED,
     SIGNAL_INVESTMENT_CHANGED,
@@ -113,7 +114,7 @@ async def _resolve_investment_entry_id(hass: HomeAssistant, call: ServiceCall) -
             f"Im Depot „{depot_name}“ wurde kein Investment mit ISIN {isin} gefunden."
         )
 
-    # 3) Investment-Entity (Sensor) -> unique_id => entry_id
+    # 3) Investment-Entity -> entry_id
     ient = _first_str(call.data.get("investment_entity_id"))
     if ient:
         ent = ent_reg.async_get(ient)
@@ -208,7 +209,7 @@ async def _resolve_investment_entry_id(hass: HomeAssistant, call: ServiceCall) -
             "Kein Investment mit der angegebenen ISIN im gewählten Depot gefunden (depot_device_id)."
         )
 
-    # 7) nur ISIN, wenn eindeutig über alle Depots
+    # 7) nur ISIN, wenn eindeutig
     if isin_u:
         candidates = [
             e.entry_id
@@ -231,7 +232,6 @@ async def _resolve_investment_entry_id(hass: HomeAssistant, call: ServiceCall) -
             "Mehrere Investments mit dieser ISIN gefunden. Bitte Depot-Namen konkretisieren."
         )
 
-    # nichts brauchbares angegeben
     raise ValueError(
         "Bitte mindestens depot_name + isin angeben (oder investment_entry_id / investment_entity_id / Depot-ID + isin)."
     )
@@ -267,6 +267,7 @@ async def async_setup_services(hass: HomeAssistant) -> None:
     # ---------- Services ----------
 
     async def svc_investment_update(call: ServiceCall) -> None:
+        """Nur Initial-Lot ändern."""
         iid = await _resolve_investment_entry_id(hass, call)
         quantity = call.data.get("quantity")
         buy_price = call.data.get("buy_price")
@@ -294,10 +295,7 @@ async def async_setup_services(hass: HomeAssistant) -> None:
         await _save_and_notify(iid)
 
     async def svc_investment_delete(call: ServiceCall):
-        """
-        Unterstützt dry_run: true -> gibt nur {has_transactions: bool} zurück.
-        Bei echtem Löschen gibt {deleted: true} zurück.
-        """
+        """Investment vollständig entfernen (dry_run unterstützt Response)."""
         iid = await _resolve_investment_entry_id(hass, call)
         force = bool(call.data.get("force", False))
         dry = bool(call.data.get("dry_run", False))
@@ -305,7 +303,6 @@ async def async_setup_services(hass: HomeAssistant) -> None:
         has_tx = bool(raw.get("transactions"))
 
         if dry:
-            # Rückgabe an den Aufrufer (nur möglich, weil supports_response=True gesetzt ist)
             return {"has_transactions": has_tx}
 
         if has_tx and not force:
@@ -317,26 +314,149 @@ async def async_setup_services(hass: HomeAssistant) -> None:
         await _save_and_notify(iid)
         return {"deleted": True}
 
-    async def svc_transaction_add(call: ServiceCall) -> None:
+    async def svc_transaction_add(call: ServiceCall):
         iid = await _resolve_investment_entry_id(hass, call)
         ttype = call.data["type"]
         date = call.data["date"]
-        tx = Transaction(
-            type=str(ttype),
-            date=str(date),
-            qty=call.data.get("qty"),
-            price=call.data.get("price"),
-            gross=call.data.get("gross"),
-            fees=call.data.get("fees"),
-            note=call.data.get("note"),
-            ext_id=call.data.get("ext_id"),
-            factor=call.data.get("factor"),
-            numerator=call.data.get("numerator"),
-            denominator=call.data.get("denominator"),
+        tx_id = store.add_transaction(
+            iid,
+            Transaction(
+                type=str(ttype),
+                date=str(date),
+                qty=call.data.get("qty"),
+                price=call.data.get("price"),
+                gross=call.data.get("gross"),
+                fees=call.data.get("fees"),
+                note=call.data.get("note"),
+                ext_id=call.data.get("ext_id"),
+                factor=call.data.get("factor"),
+                numerator=call.data.get("numerator"),
+                denominator=call.data.get("denominator"),
+            ),
         )
-        store.add_transaction(iid, tx)
         await _maybe_set_preferred_instrument(iid, call.data.get("instrument_entry_id"))
         await _save_and_notify(iid)
+        return {"transaction_id": tx_id}
+
+    async def svc_transaction_update(call: ServiceCall):
+        """
+        Transaktion ändern. Identifikation:
+          - bevorzugt: transaction_id
+          - alternativ: ext_id (optional mit date zur Eindeutigkeit)
+
+        Hinweis: ext_id-Wert ändern über 'ext_id_new', damit keine Kollision mit dem
+        ext_id-Lookup-Parameter entsteht.
+        """
+        iid = await _resolve_investment_entry_id(hass, call)
+        tx_id = _first_str(call.data.get("transaction_id"))
+        ext_id_lookup = _first_str(call.data.get("ext_id"))
+        match_date = _first_str(call.data.get("date"))  # optionaler Filter bei ext_id
+
+        # Ziel-Transaktion finden
+        target_id: str | None = None
+        rec = store.get_raw(iid) or {}
+        txs = rec.get("transactions") or []
+
+        if tx_id:
+            target_id = tx_id
+        elif ext_id_lookup:
+            cand = [
+                t
+                for t in txs
+                if (str(t.get("ext_id") or "") == ext_id_lookup)
+                and (match_date is None or str(t.get("date") or "") == match_date)
+            ]
+            if len(cand) == 1:
+                target_id = cand[0].get("id")
+            elif len(cand) == 0:
+                raise ValueError(
+                    "Keine Transaktion mit ext_id (und optionalem Datum) gefunden."
+                )
+            else:
+                raise ValueError(
+                    "Mehrere Transaktionen mit dieser ext_id gefunden. Bitte transaction_id verwenden."
+                )
+        else:
+            raise ValueError(
+                "Bitte transaction_id ODER ext_id (ggf. mit date) angeben."
+            )
+
+        # Änderbare Felder einsammeln (ext_id-Änderung ausschließlich über ext_id_new)
+        fields = {}
+        for k in (
+            "type",
+            "date",
+            "qty",
+            "price",
+            "gross",
+            "fees",
+            "note",
+            "factor",
+            "numerator",
+            "denominator",
+        ):
+            if k in call.data:
+                fields[k] = call.data.get(k)
+        if "ext_id_new" in call.data:
+            fields["ext_id"] = call.data.get("ext_id_new")
+
+        if not fields:
+            return {"updated": False, "reason": "no_fields"}
+
+        ok = store.update_transaction(iid, target_id, **fields)
+        if not ok:
+            raise ValueError(
+                "Transaktion nicht gefunden oder konnte nicht aktualisiert werden."
+            )
+
+        await _save_and_notify(iid)
+        return {"updated": True, "transaction_id": target_id}
+
+    async def svc_transaction_delete(call: ServiceCall):
+        """
+        Transaktion löschen. Identifikation wie bei Update.
+        """
+        iid = await _resolve_investment_entry_id(hass, call)
+        tx_id = _first_str(call.data.get("transaction_id"))
+        ext_id_lookup = _first_str(call.data.get("ext_id"))
+        match_date = _first_str(call.data.get("date"))
+
+        target_id: str | None = None
+        rec = store.get_raw(iid) or {}
+        txs = rec.get("transactions") or []
+
+        if tx_id:
+            target_id = tx_id
+        elif ext_id_lookup:
+            cand = [
+                t
+                for t in txs
+                if (str(t.get("ext_id") or "") == ext_id_lookup)
+                and (match_date is None or str(t.get("date") or "") == match_date)
+            ]
+            if len(cand) == 1:
+                target_id = cand[0].get("id")
+            elif len(cand) == 0:
+                raise ValueError(
+                    "Keine Transaktion mit ext_id (und optionalem Datum) gefunden."
+                )
+            else:
+                raise ValueError(
+                    "Mehrere Transaktionen mit dieser ext_id gefunden. Bitte transaction_id verwenden."
+                )
+        else:
+            raise ValueError(
+                "Bitte transaction_id ODER ext_id (ggf. mit date) angeben."
+            )
+
+        ok = store.delete_transaction(iid, target_id)
+        if not ok:
+            raise ValueError(
+                "Transaktion nicht gefunden oder konnte nicht gelöscht werden."
+            )
+
+        await _save_and_notify(iid)
+        return {"deleted": True, "transaction_id": target_id}
 
     async def svc_investment_sell(call: ServiceCall) -> None:
         iid = await _resolve_investment_entry_id(hass, call)
@@ -346,7 +466,15 @@ async def async_setup_services(hass: HomeAssistant) -> None:
         fees = call.data.get("fees")
         store.add_transaction(
             iid,
-            Transaction(type="SELL", date=str(date), qty=qty, price=price, fees=fees),
+            Transaction(
+                type="SELL",
+                date=str(date),
+                qty=qty,
+                price=price,
+                fees=fees,
+                note=call.data.get("note"),
+                ext_id=call.data.get("ext_id"),
+            ),
         )
         await _maybe_set_preferred_instrument(iid, call.data.get("instrument_entry_id"))
         await _save_and_notify(iid)
@@ -359,7 +487,15 @@ async def async_setup_services(hass: HomeAssistant) -> None:
         fees = call.data.get("fees")
         store.add_transaction(
             iid,
-            Transaction(type="BUY", date=str(date), qty=qty, price=price, fees=fees),
+            Transaction(
+                type="BUY",
+                date=str(date),
+                qty=qty,
+                price=price,
+                fees=fees,
+                note=call.data.get("note"),
+                ext_id=call.data.get("ext_id"),
+            ),
         )
         await _maybe_set_preferred_instrument(iid, call.data.get("instrument_entry_id"))
         await _save_and_notify(iid)
@@ -370,31 +506,204 @@ async def async_setup_services(hass: HomeAssistant) -> None:
         gross = call.data.get("gross")
         fees = call.data.get("fees")
         store.add_transaction(
-            iid, Transaction(type="DIVIDEND", date=str(date), gross=gross, fees=fees)
+            iid,
+            Transaction(
+                type="DIVIDEND",
+                date=str(date),
+                gross=gross,
+                fees=fees,
+                note=call.data.get("note"),
+                ext_id=call.data.get("ext_id"),
+            ),
         )
         await _maybe_set_preferred_instrument(iid, call.data.get("instrument_entry_id"))
         await _save_and_notify(iid)
 
     async def svc_depot_delete(call: ServiceCall) -> None:
-        raise ValueError(
-            "Kaskadierendes Löschen ist nicht erlaubt. Bitte zuerst alle Investments des Depots entfernen."
-        )
+        """
+        Delete a depot *only if* it has no investments.
+
+        Expected payload:
+        - depot_name: str  (human-friendly, unique title of the depot)
+        """
+        depot_name = str(call.data.get("depot_name") or "").strip()
+        if not depot_name:
+            raise ValueError("Please provide depot_name.")
+
+        def _norm(s: str) -> str:
+            return " ".join((s or "").strip().lower().split())
+
+        wanted = _norm(depot_name)
+        depot_entries = [
+            e
+            for e in hass.config_entries.async_entries(DOMAIN)
+            if e.data.get(ENTRY_TYPE) == ENTRY_TYPE_DEPOT
+        ]
+        matches = [e for e in depot_entries if _norm(e.title or "") == wanted]
+
+        if not matches:
+            raise ValueError(f'No depot found with name "{depot_name}".')
+        if len(matches) > 1:
+            raise ValueError(
+                f'Multiple depots found with name "{depot_name}". Please ensure a unique name.'
+            )
+
+        depot_entry = matches[0]
+        depot_entry_id = depot_entry.entry_id
+
+        invs = [
+            e
+            for e in hass.config_entries.async_entries(DOMAIN)
+            if e.data.get(ENTRY_TYPE) == ENTRY_TYPE_INVESTMENT
+            and e.data.get(CONF_PARENT_ID) == depot_entry_id
+        ]
+        if invs:
+            sample = ", ".join(sorted({(e.title or e.entry_id) for e in invs})[:5])
+            more = "" if len(invs) <= 5 else f" (+{len(invs) - 5} more)"
+            raise ValueError(
+                f"Cannot delete depot: {len(invs)} investment(s) exist: {sample}{more}."
+            )
+
+        await hass.config_entries.async_remove(depot_entry_id)
 
     async def svc_instrument_delete(call: ServiceCall) -> None:
-        raise ValueError(
-            "Instrument kann nicht automatisch gelöscht werden, wenn Investments darauf verweisen."
-        )
+        """
+        Delete an instrument *only if* it is not referenced by any investment's preferred instrument.
+
+        Expected payload:
+        - isin: str
+        - exchange_code: str
+        - currency_sign: str
+        """
+        isin = str(call.data.get("isin") or "").strip()
+        exch = str(call.data.get("exchange_code") or "").strip()
+        csign = str(call.data.get("currency_sign") or "").strip()
+        if not isin or not exch or not csign:
+            raise ValueError("Please provide isin, exchange_code and currency_sign.")
+
+        isin_u = isin.upper()
+
+        inst_entries = [
+            e
+            for e in hass.config_entries.async_entries(DOMAIN)
+            if e.data.get(ENTRY_TYPE) == ENTRY_TYPE_INSTRUMENT
+            and (str(e.data.get(CONF_ISIN) or "").upper() == isin_u)
+            and (str(e.data.get("exchange_code") or "") == exch)
+            and (str(e.data.get("currency_sign") or "") == csign)
+        ]
+
+        if not inst_entries:
+            raise ValueError(
+                f'No instrument found for ISIN="{isin}", exchange_code="{exch}", currency_sign="{csign}".'
+            )
+        if len(inst_entries) > 1:
+            raise ValueError(
+                f'Multiple instruments matched for ISIN="{isin}", exchange_code="{exch}", currency_sign="{csign}".'
+            )
+
+        inst_entry = inst_entries[0]
+        instrument_entry_id = inst_entry.entry_id
+
+        store: DepotStore = hass.data[DOMAIN][DATA_TX_STORE]
+        titles = {
+            e.entry_id: (e.title or e.entry_id)
+            for e in hass.config_entries.async_entries(DOMAIN)
+            if e.data.get(ENTRY_TYPE) == ENTRY_TYPE_INVESTMENT
+        }
+
+        referenced_by = []
+        for inv_id, rec in (store._data or {}).items():
+            meta = (rec or {}).get("meta") or {}
+            if meta.get("instrument_entry_id_preferred") == instrument_entry_id:
+                referenced_by.append(titles.get(inv_id, inv_id))
+
+        if referenced_by:
+            sample = ", ".join(sorted(set(referenced_by))[:5])
+            more = (
+                "" if len(referenced_by) <= 5 else f" (+{len(referenced_by) - 5} more)"
+            )
+            raise ValueError(
+                f"Cannot delete instrument: referenced by {len(referenced_by)} investment(s): {sample}{more}."
+            )
+
+        await hass.config_entries.async_remove(instrument_entry_id)
+
+    async def svc_transaction_show(call: ServiceCall):
+        """
+        Zeigt Initial-Lot (vorangestellt) und Transaktionsliste eines Investments.
+        Bevorzugt: depot_name + isin (nutzerfreundlich).
+        """
+        depot_name = _first_str(call.data.get("depot_name"))
+        isin = _first_str(call.data.get("isin"))
+        if not depot_name or not isin:
+            raise ValueError("Bitte depot_name und isin angeben.")
+
+        iid = await _resolve_investment_entry_id(hass, call)
+
+        rec = store.get_raw(iid) or {}
+        il = rec.get("initial_lot") or {}
+        txs = list(rec.get("transactions") or [])
+        try:
+            txs.sort(key=lambda t: str(t.get("date") or ""))
+        except Exception:
+            pass
+
+        def _tx_public(t: dict) -> dict:
+            out = {}
+            for k in (
+                "id",
+                "type",
+                "date",
+                "qty",
+                "price",
+                "gross",
+                "fees",
+                "note",
+                "ext_id",
+                "factor",
+                "numerator",
+                "denominator",
+            ):
+                if k in t:
+                    out[k] = t[k]
+            return out
+
+        txs_pub = [_tx_public(t) for t in txs]
+        return {
+            "investment_entry_id": iid,
+            "depot_name": depot_name,
+            "isin": isin,
+            "initial_lot": {
+                "qty": il.get("qty", 0.0),
+                "price": il.get("price", 0.0),
+                "fees": il.get("fees", 0.0),
+                "buy_date": il.get("buy_date", ""),
+            },
+            "transactions": txs_pub,
+        }
 
     # Register
     hass.services.async_register(DOMAIN, "investment_update", svc_investment_update)
-    # WICHTIG: supports_response=True, damit der Handler Daten zurückgeben darf
     hass.services.async_register(
         DOMAIN, "investment_delete", svc_investment_delete, supports_response=True
     )
 
-    hass.services.async_register(DOMAIN, "transaction_add", svc_transaction_add)
+    hass.services.async_register(
+        DOMAIN, "transaction_add", svc_transaction_add, supports_response=True
+    )
+    hass.services.async_register(
+        DOMAIN, "transaction_update", svc_transaction_update, supports_response=True
+    )
+    hass.services.async_register(
+        DOMAIN, "transaction_delete", svc_transaction_delete, supports_response=True
+    )
+    hass.services.async_register(
+        DOMAIN, "transaction_show", svc_transaction_show, supports_response=True
+    )
+
     hass.services.async_register(DOMAIN, "investment_sell", svc_investment_sell)
     hass.services.async_register(DOMAIN, "investment_buy", svc_investment_buy)
     hass.services.async_register(DOMAIN, "investment_dividend", svc_investment_dividend)
+
     hass.services.async_register(DOMAIN, "depot_delete", svc_depot_delete)
     hass.services.async_register(DOMAIN, "instrument_delete", svc_instrument_delete)
