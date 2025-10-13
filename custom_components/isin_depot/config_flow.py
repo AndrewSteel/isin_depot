@@ -1,5 +1,19 @@
+"""
+Config flow for the isin_depot integration.
+
+UI exposes only entry-creating actions:
+- Create Depot
+- Add Instrument (ISIN -> select exchange/currency)
+- Add Investment (with initial BUY bootstrap)
+
+Other actions are services. The options flow ("gear") allows:
+- Depot: rename (unique title guard)
+- Instrument: change selected exchange/currency and update interval
+"""
+
 from __future__ import annotations
 
+import logging
 from datetime import date
 from typing import Any
 
@@ -28,6 +42,7 @@ from .const import (
     CONF_CURRENCY_SIGN,
     CONF_EXCHANGE_CODE,
     CONF_EXCHANGE_NAME,
+    CONF_INSTRUMENT_ENTRY_ID,
     CONF_ISIN,
     CONF_PARENT_ID,
     CONF_UPDATE_INTERVAL,
@@ -38,14 +53,18 @@ from .const import (
     ENTRY_TYPE_INSTRUMENT,
     ENTRY_TYPE_INVESTMENT,
 )
+from .coordinator import get_coordinator_for_instrument
 from .helpers import parse_decimal_to_float
 
 CURRENCIES_GUESS = ["EUR", "USD", "GBP", "CHF"]
+
+_LOGGER = logging.getLogger(__name__)
 
 
 def _existing_entries(
     hass: HomeAssistant, entry_type: str | None = None
 ) -> list[config_entries.ConfigEntry]:
+    """Return existing entries for this domain (optionally filtered by type)."""
     items = [e for e in hass.config_entries.async_entries(DOMAIN)]
     if entry_type:
         items = [e for e in items if e.data.get(ENTRY_TYPE) == entry_type]
@@ -53,6 +72,7 @@ def _existing_entries(
 
 
 def _existing_depots(hass: HomeAssistant) -> dict[str, str]:
+    """Map depot title -> entry_id for quick selector population."""
     out: dict[str, str] = {}
     for e in _existing_entries(hass, ENTRY_TYPE_DEPOT):
         out[e.title] = e.entry_id
@@ -60,37 +80,17 @@ def _existing_depots(hass: HomeAssistant) -> dict[str, str]:
 
 
 def _existing_instruments(hass: HomeAssistant) -> list[config_entries.ConfigEntry]:
+    """Return all Instrument entries."""
     return _existing_entries(hass, ENTRY_TYPE_INSTRUMENT)
 
 
 def _existing_investments(hass: HomeAssistant) -> list[config_entries.ConfigEntry]:
+    """Return all Investment entries."""
     return _existing_entries(hass, ENTRY_TYPE_INVESTMENT)
 
 
-def _investments_of_depot(
-    hass: HomeAssistant, depot_entry_id: str
-) -> list[config_entries.ConfigEntry]:
-    return [
-        e
-        for e in _existing_investments(hass)
-        if e.data.get(CONF_PARENT_ID) == depot_entry_id
-    ]
-
-
-def _find_investment_by_depot_isin(
-    hass: HomeAssistant, depot_id: str, isin: str
-) -> config_entries.ConfigEntry | None:
-    isin = (isin or "").upper()
-    for e in _existing_entries(hass, ENTRY_TYPE_INVESTMENT):
-        if (
-            e.data.get("parent_id") == depot_id
-            and (e.data.get("isin") or "").upper() == isin
-        ):
-            return e
-    return None
-
-
 def _instrument_label(e: config_entries.ConfigEntry) -> str:
+    """Build a concise instrument label for selectors."""
     isin = e.data.get(CONF_ISIN, "—")
     ex = e.data.get(CONF_EXCHANGE_CODE, "—")
     cur = e.data.get(CONF_CURRENCY_SIGN, "—")
@@ -98,24 +98,12 @@ def _instrument_label(e: config_entries.ConfigEntry) -> str:
 
 
 def _parse_float(hass: HomeAssistant, raw: Any) -> float:
+    """Helper converting localized decimal strings to float."""
     if raw is None or raw == "":
         return 0.0
     if isinstance(raw, (int, float)):
         return float(raw)
     return parse_decimal_to_float(hass, str(raw))
-
-
-def _localize(hass: HomeAssistant, key: str) -> str:
-    """Minimal inline i18n for first-line titles."""
-    lang = (
-        getattr(hass, "config", None) and getattr(hass.config, "language", None)
-    ) or "en"
-    lang = str(lang).lower()
-    table = {
-        "instrument_prefix": {"de": "Wertpapier", "en": "Instrument"},
-    }
-    mapping = table.get(key, {})
-    return mapping.get(lang) or mapping.get("en") or key
 
 
 def _depot_title(hass: HomeAssistant, depot_id: str) -> str:
@@ -124,39 +112,52 @@ def _depot_title(hass: HomeAssistant, depot_id: str) -> str:
     return (e.title if e else "Depot") or "Depot"
 
 
-class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
+class IsinDepotConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
+    """
+    ConfigFlow for isin_depot.
+
+    Only "create depot", "add instrument" and "add investment" are exposed in the UI.
+    All other functionality is provided via services.
+    """
+
     VERSION = 1
 
     def __init__(self) -> None:
         self._isin: str | None = None
         self._items: list[dict[str, Any]] = []
-        self._sell_depot_id: str | None = None
-        self._div_depot_id: str | None = None
+        self._fx_name: str | None = None  # instrument name from exchanges response
+
+    # ------------------ Entry: user ------------------
 
     async def async_step_user(
         self, user_input: dict[str, Any] | None = None
     ) -> FlowResult:
+        """Entry step. If no depot exists yet, redirect to depot creation."""
         if not _existing_depots(self.hass):
             return await self.async_step_create_depot()
-
         return self.async_show_menu(
             step_id="user",
             menu_options=[
                 "create_depot",
                 "add_instrument",
                 "add_investment",
-                "add_sell",
-                "add_dividend",
-                "add_reinvest",
-                "add_fee",
-                "add_split",
             ],
         )
 
-    # -------- Depot creation --------
+    @staticmethod
+    @callback
+    def async_get_options_flow(
+        entry: config_entries.ConfigEntry,
+    ) -> config_entries.OptionsFlow:
+        """Return the options flow for a given entry."""
+        return IsinDepotOptionsFlow(entry)
+
+    # ------------------ Depot ------------------
+
     async def async_step_create_depot(
         self, user_input: dict[str, Any] | None = None
     ) -> FlowResult:
+        """Create a depot config entry."""
         errors: dict[str, str] = {}
 
         if user_input is not None:
@@ -176,6 +177,9 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                     CONF_NAME: name,
                     CONF_CURRENCY: currency,
                 }
+                _LOGGER.debug(
+                    "create_depot | create_entry title=%s data=%s", name, data
+                )
                 return self.async_create_entry(title=name, data=data)
 
         default_currency = (
@@ -198,15 +202,22 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             step_id="create_depot", data_schema=schema, errors=errors
         )
 
-    # -------- Instrument creation --------
+    # ------------------ Instrument ------------------
+
     async def async_step_add_instrument(
         self, user_input: dict[str, Any] | None = None
     ) -> FlowResult:
+        """Entry point for instrument creation."""
         return await self.async_step_add_instrument_isin(user_input)
 
     async def async_step_add_instrument_isin(
         self, user_input: dict[str, Any] | None = None
     ) -> FlowResult:
+        """
+        Ask for ISIN and immediately validate uniqueness before loading exchanges.
+
+        We reject creating a second instrument for the same ISIN.
+        """
         errors: dict[str, str] = {}
 
         if user_input is not None:
@@ -214,19 +225,33 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             if not isin or len(isin) != 12:
                 errors["base"] = "invalid_isin"
             else:
+                # Early duplicate check by ISIN only
+                for e in _existing_entries(self.hass, ENTRY_TYPE_INSTRUMENT):
+                    if (e.data.get(CONF_ISIN) or "").upper() == isin:
+                        errors["base"] = "isin_exists"
+                        break
+
+            if not errors:
                 session = aiohttp_client.async_get_clientsession(self.hass)
                 client = IngApiClient(session)
                 try:
                     data = await client.fetch_exchanges(isin)
-                except IngApiError:
+                except IngApiError as ex:
+                    _LOGGER.debug("add_instrument_isin | fetch_exchanges error: %s", ex)
                     errors["base"] = "cannot_connect"
                 else:
                     items = (data or {}).get("items") or []
+                    _LOGGER.debug(
+                        "add_instrument_isin | fetched exchanges isin=%s items_count=%s",
+                        isin,
+                        len(items),
+                    )
                     if not items:
                         errors["base"] = "no_exchanges"
                     else:
                         self._isin = isin
                         self._items = items
+                        self._fx_name = (data or {}).get("name") or None
                         return await self.async_step_add_instrument_select()
 
         schema = vol.Schema(
@@ -243,59 +268,27 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         default_ccy_override: str | None = None,
         default_interval_override: int | None = None,
     ) -> tuple[list[dict[str, str]], list[dict[str, str]], vol.Schema]:
+        """Build UI selectors for exchange and currency taken from exchanges payload."""
         currencies: dict[str, str] = {}
         default_exchange_code: str | None = None
-        enriched: list[dict[str, Any]] = []
+        exchange_options: list[dict[str, str]] = []
 
         for it in items:
-            code = str(it.get("exchangeCode") or "")
-            name = str(it.get("exchangeName") or "")
-            cs = str(it.get("currencySign") or it.get("currencyIsoCode") or "")
-            cn = str(it.get("currencyName") or "")
-            is_default = bool(it.get("isDefault") is True)
-            is_realtime = bool(it.get("isRealtime") is True)
-            sort_order = it.get("sortOrder")
-
-            if cs:
-                currencies[cs] = cn or cs
-            if is_default:
-                default_exchange_code = code
-
-            enriched.append(
-                {
-                    "code": code,
-                    "name": name,
-                    "is_default": is_default,
-                    "is_realtime": is_realtime,
-                    "sort_order": sort_order if isinstance(sort_order, int) else 9999,
-                }
+            ex_code = str(it.get("exchangeCode") or "")
+            ex_name = str(it.get("exchangeName") or ex_code)
+            if not default_exchange_code:
+                default_exchange_code = ex_code
+            exchange_options.append(
+                {"label": f"{ex_name} ({ex_code})", "value": ex_code}
             )
 
-        def _rank(e: dict[str, Any]) -> int:
-            if e["is_default"]:
-                return 0
-            if e["is_realtime"]:
-                return 1
-            return 2
-
-        enriched.sort(key=lambda e: (_rank(e), e["sort_order"], e["code"]))
-
-        exchange_options: list[dict[str, str]] = []
-        for e in enriched:
-            badges: list[str] = []
-            if e["is_default"]:
-                badges.append("⭐")
-            if e["is_realtime"]:
-                badges.append("⚡")
-            base = f"{e['name']} ({e['code']})" if e["name"] else e["code"]
-            label = base + (" " + " ".join(badges) if badges else "")
-            exchange_options.append({"value": e["code"], "label": label})
+            c_sign = str(it.get("currencySign") or it.get("currencyIsoCode") or "")
+            c_name = str(it.get("currencyName") or c_sign)
+            if c_sign and c_sign not in currencies:
+                currencies[c_sign] = c_name
 
         currency_options = [
-            {
-                "value": sign,
-                "label": f"{sign} - {name}" if name and name != sign else sign,
-            }
+            {"label": f"{sign} - {name}", "value": sign}
             for sign, name in currencies.items()
         ]
 
@@ -311,6 +304,15 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             default_interval_override
             if default_interval_override is not None
             else DEFAULT_UPDATE_INTERVAL
+        )
+
+        _LOGGER.debug(
+            "add_instrument_select | build schema defaults ex=%s ccy=%s interval=%s | options_ex=%s | options_ccy=%s",
+            default_ex,
+            default_ccy,
+            default_interval,
+            [o["value"] for o in exchange_options],
+            [o["value"] for o in currency_options],
         )
 
         schema = vol.Schema(
@@ -339,9 +341,10 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
     async def async_step_add_instrument_select(
         self, user_input: dict[str, Any] | None = None
     ) -> FlowResult:
+        """Let the user choose exchange, currency and polling interval."""
         errors: dict[str, str] = {}
 
-        exchange_opts, currency_opts, schema = self._build_select_options_and_schema(
+        _exchange_opts, currency_opts, schema = self._build_select_options_and_schema(
             self._items
         )
 
@@ -352,8 +355,7 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
 
             selected = None
             for it in self._items:
-                code = str(it.get("exchangeCode") or "")
-                if code == ex_code:
+                if str(it.get("exchangeCode") or "") == ex_code:
                     selected = it
                     break
 
@@ -362,6 +364,7 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             else:
                 ex_name = str(selected.get("exchangeName") or ex_code)
 
+                # best-effort currency name
                 ccy_name: str = ""
                 for it in self._items:
                     sign = str(
@@ -389,24 +392,32 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 }
                 options = {CONF_UPDATE_INTERVAL: interval}
 
-                await self.async_set_unique_id(
-                    f"instrument:{self._isin}:{ex_code}:{ccy_sign}"
-                )
+                # Unique by ISIN to prevent duplicates
+                await self.async_set_unique_id(f"instrument:{self._isin}")
                 self._abort_if_unique_id_configured()
 
-                prefix = _localize(self.hass, "instrument_prefix")
-                title = f"{prefix}: {self._isin} ({ex_code} · {ccy_sign})"
+                # Title as "{name} ({ISIN})"
+                inst_name = self._fx_name or self._isin or ""
+                title = f"{inst_name} ({self._isin})"
 
+                _LOGGER.debug(
+                    "add_instrument_select | create_entry title=%s data=%s options=%s",
+                    title,
+                    data,
+                    options,
+                )
                 return self.async_create_entry(title=title, data=data, options=options)
 
         return self.async_show_form(
             step_id="add_instrument_select", data_schema=schema, errors=errors
         )
 
-    # -------- Investment BUY --------
+    # ------------------ Investment (initial BUY) ------------------
+
     async def async_step_add_investment(
         self, user_input: dict[str, Any] | None = None
     ) -> FlowResult:
+        """Create an Investment entry and bootstrap it with an initial BUY transaction."""
         depots = _existing_depots(self.hass)
         if not depots:
             return self.async_abort(reason="no_depots")
@@ -425,7 +436,7 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                         options=depot_opts, mode=SelectSelectorMode.DROPDOWN
                     )
                 ),
-                vol.Required("instrument_entry_id"): SelectSelector(
+                vol.Required(CONF_INSTRUMENT_ENTRY_ID): SelectSelector(
                     SelectSelectorConfig(
                         options=inst_opts, mode=SelectSelectorMode.DROPDOWN
                     )
@@ -456,7 +467,7 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 errors["base"] = "invalid_decimal"
             else:
                 depot_id = user_input[CONF_PARENT_ID]
-                inst_entry_id = user_input["instrument_entry_id"]
+                inst_entry_id = user_input[CONF_INSTRUMENT_ENTRY_ID]
                 inst_entry = next(
                     (e for e in inst_entries if e.entry_id == inst_entry_id), None
                 )
@@ -465,25 +476,6 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
 
                 if not errors:
                     isin = inst_entry.data.get(CONF_ISIN)
-                    existing = _find_investment_by_depot_isin(self.hass, depot_id, isin)
-                    if existing:
-                        await self.hass.services.async_call(
-                            DOMAIN,
-                            "transaction_add",
-                            {
-                                "investment_entry_id": existing.entry_id,
-                                "type": "BUY",
-                                "date": buy_date_raw,
-                                "qty": qty,
-                                "price": price,
-                                "fees": fees,
-                                "instrument_entry_id": inst_entry_id,
-                                "ext_id": user_input.get("ext_id"),
-                                "note": user_input.get("note"),
-                            },
-                            blocking=True,
-                        )
-                        return self.async_abort(reason="buy_recorded")
 
                     data = {
                         ENTRY_TYPE: ENTRY_TYPE_INVESTMENT,
@@ -506,593 +498,167 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
 
                     await self.async_set_unique_id(f"investment:{depot_id}:{isin}")
                     self._abort_if_unique_id_configured()
+                    _LOGGER.debug(
+                        "add_investment | create_entry title=%s data=%s", title, data
+                    )
                     return self.async_create_entry(title=title, data=data)
 
         return self.async_show_form(
             step_id="add_investment", data_schema=schema, errors=errors
         )
 
-    # -------- SELL --------
-    async def async_step_add_sell(
-        self, user_input: dict[str, Any] | None = None
-    ) -> FlowResult:
-        depots = _existing_depots(self.hass)
-        if not depots:
-            return self.async_abort(reason="no_depots")
 
-        errors: dict[str, str] = {}
-        depot_opts = [{"label": t, "value": i} for t, i in depots.items()]
+class IsinDepotOptionsFlow(config_entries.OptionsFlow):
+    """Options flow for Depot/Instrument entries."""
 
-        schema = vol.Schema(
-            {
-                vol.Required(CONF_PARENT_ID): SelectSelector(
-                    SelectSelectorConfig(
-                        options=depot_opts, mode=SelectSelectorMode.DROPDOWN
-                    )
-                )
-            }
-        )
-
-        if user_input is not None:
-            depot_id = user_input[CONF_PARENT_ID]
-            self._sell_depot_id = depot_id
-            if not _investments_of_depot(self.hass, depot_id):
-                return self.async_abort(reason="no_investments_in_depot")
-            return await self.async_step_add_sell_details()
-
-        return self.async_show_form(
-            step_id="add_sell", data_schema=schema, errors=errors
-        )
-
-    async def async_step_add_sell_details(
-        self, user_input: dict[str, Any] | None = None
-    ) -> FlowResult:
-        if not self._sell_depot_id:
-            return self.async_abort(reason="no_depots")
-
-        errors: dict[str, str] = {}
-
-        inv_entries = _investments_of_depot(self.hass, self._sell_depot_id)
-        if not inv_entries:
-            return self.async_abort(reason="no_investments_in_depot")
-
-        inv_opts = [
-            {"label": e.data.get("isin") or e.title, "value": e.entry_id}
-            for e in inv_entries
-        ]
-        inst_all = _existing_instruments(self.hass)
-        inst_opts = [
-            {"label": _instrument_label(e), "value": e.entry_id} for e in inst_all
-        ]
-
-        schema = vol.Schema(
-            {
-                vol.Required("investment_entry_id"): SelectSelector(
-                    SelectSelectorConfig(
-                        options=inv_opts, mode=SelectSelectorMode.DROPDOWN
-                    )
-                ),
-                vol.Optional("instrument_entry_id"): SelectSelector(
-                    SelectSelectorConfig(
-                        options=inst_opts, mode=SelectSelectorMode.DROPDOWN
-                    )
-                ),
-                vol.Required("qty"): TextSelector(TextSelectorConfig(type="text")),
-                vol.Required("sell_price"): TextSelector(
-                    TextSelectorConfig(type="text")
-                ),
-                vol.Required("fees"): TextSelector(TextSelectorConfig(type="text")),
-                vol.Required(
-                    "sell_date", default=date.today().isoformat()
-                ): DateSelector(),
-                vol.Optional("ext_id"): TextSelector(TextSelectorConfig(type="text")),
-                vol.Optional("note"): TextSelector(TextSelectorConfig(type="text")),
-            }
-        )
-
-        if user_input is not None:
-            try:
-                qty = _parse_float(self.hass, user_input.get("qty"))
-                price = _parse_float(self.hass, user_input.get("sell_price"))
-                fees = _parse_float(self.hass, user_input.get("fees"))
-                sell_date_raw = str(user_input.get("sell_date") or "").strip()
-                _ = date.fromisoformat(sell_date_raw) if sell_date_raw else None
-            except ValueError:
-                errors["base"] = "invalid_date_required"
-            except Exception:
-                errors["base"] = "invalid_decimal"
-            else:
-                inv_id = user_input.get("investment_entry_id")
-                inst_id = user_input.get("instrument_entry_id")
-
-                inv_entry = next((e for e in inv_entries if e.entry_id == inv_id), None)
-                if not inv_entry:
-                    errors["base"] = "investment_not_found"
-                elif inst_id:
-                    inst_entry = next(
-                        (i for i in inst_all if i.entry_id == inst_id), None
-                    )
-                    if not inst_entry:
-                        errors["base"] = "instrument_not_found"
-                    else:
-                        inv_isin = (inv_entry.data.get("isin") or "").upper()
-                        inst_isin = (inst_entry.data.get(CONF_ISIN) or "").upper()
-                        if inv_isin != inst_isin:
-                            errors["base"] = "instrument_isin_mismatch"
-
-                if not errors:
-                    await self.hass.services.async_call(
-                        DOMAIN,
-                        "investment_sell",
-                        {
-                            "investment_entry_id": inv_id,
-                            "date": sell_date_raw,
-                            "qty": qty,
-                            "price": price,
-                            "fees": fees,
-                            "instrument_entry_id": inst_id,
-                            "ext_id": user_input.get("ext_id"),
-                            "note": user_input.get("note"),
-                        },
-                        blocking=True,
-                    )
-                    return self.async_abort(reason="sell_recorded")
-
-        return self.async_show_form(
-            step_id="add_sell_details", data_schema=schema, errors=errors
-        )
-
-    # -------- DIVIDEND --------
-    async def async_step_add_dividend(
-        self, user_input: dict[str, Any] | None = None
-    ) -> FlowResult:
-        depots = _existing_depots(self.hass)
-        if not depots:
-            return self.async_abort(reason="no_depots")
-
-        errors: dict[str, str] = {}
-        depot_opts = [{"label": t, "value": i} for t, i in depots.items()]
-
-        schema = vol.Schema(
-            {
-                vol.Required(CONF_PARENT_ID): SelectSelector(
-                    SelectSelectorConfig(
-                        options=depot_opts, mode=SelectSelectorMode.DROPDOWN
-                    )
-                )
-            }
-        )
-
-        if user_input is not None:
-            depot_id = user_input[CONF_PARENT_ID]
-            self._div_depot_id = depot_id
-            if not _investments_of_depot(self.hass, depot_id):
-                return self.async_abort(reason="no_investments_in_depot")
-            return await self.async_step_add_dividend_details()
-
-        return self.async_show_form(
-            step_id="add_dividend", data_schema=schema, errors=errors
-        )
-
-    async def async_step_add_dividend_details(
-        self, user_input: dict[str, Any] | None = None
-    ) -> FlowResult:
-        if not self._div_depot_id:
-            return self.async_abort(reason="no_depots")
-
-        errors: dict[str, str] = {}
-        inv_entries = _investments_of_depot(self.hass, self._div_depot_id)
-        if not inv_entries:
-            return self.async_abort(reason="no_investments_in_depot")
-
-        inv_opts = [
-            {"label": e.data.get("isin") or e.title, "value": e.entry_id}
-            for e in inv_entries
-        ]
-        inst_all = _existing_instruments(self.hass)
-        inst_opts = [
-            {"label": _instrument_label(e), "value": e.entry_id} for e in inst_all
-        ]
-
-        schema = vol.Schema(
-            {
-                vol.Required("investment_entry_id"): SelectSelector(
-                    SelectSelectorConfig(
-                        options=inv_opts, mode=SelectSelectorMode.DROPDOWN
-                    )
-                ),
-                vol.Optional("instrument_entry_id"): SelectSelector(
-                    SelectSelectorConfig(
-                        options=inst_opts, mode=SelectSelectorMode.DROPDOWN
-                    )
-                ),
-                vol.Required("gross"): TextSelector(TextSelectorConfig(type="text")),
-                vol.Required("fees"): TextSelector(TextSelectorConfig(type="text")),
-                vol.Required("date", default=date.today().isoformat()): DateSelector(),
-                vol.Optional("ext_id"): TextSelector(TextSelectorConfig(type="text")),
-                vol.Optional("note"): TextSelector(TextSelectorConfig(type="text")),
-            }
-        )
-
-        if user_input is not None:
-            try:
-                gross = _parse_float(self.hass, user_input.get("gross"))
-                fees = _parse_float(self.hass, user_input.get("fees"))
-                d = str(user_input.get("date") or "").strip()
-                _ = date.fromisoformat(d) if d else None
-            except ValueError:
-                errors["base"] = "invalid_date_required"
-            except Exception:
-                errors["base"] = "invalid_decimal"
-            else:
-                inv_id = user_input.get("investment_entry_id")
-                inst_id = user_input.get("instrument_entry_id")
-                await self.hass.services.async_call(
-                    DOMAIN,
-                    "investment_dividend",
-                    {
-                        "investment_entry_id": inv_id,
-                        "date": d,
-                        "gross": gross,
-                        "fees": fees,
-                        "instrument_entry_id": inst_id,
-                        "ext_id": user_input.get("ext_id"),
-                        "note": user_input.get("note"),
-                    },
-                    blocking=True,
-                )
-                return self.async_abort(reason="dividend_recorded")
-
-        return self.async_show_form(
-            step_id="add_dividend_details", data_schema=schema, errors=errors
-        )
-
-    # -------- REINVEST --------
-    async def async_step_add_reinvest(
-        self, user_input: dict[str, Any] | None = None
-    ) -> FlowResult:
-        depots = _existing_depots(self.hass)
-        if not depots:
-            return self.async_abort(reason="no_depots")
-
-        errors: dict[str, str] = {}
-        depot_opts = [
-            {"label": title, "value": entry_id} for title, entry_id in depots.items()
-        ]
-        schema = vol.Schema(
-            {
-                vol.Required(CONF_PARENT_ID): SelectSelector(
-                    SelectSelectorConfig(
-                        options=depot_opts, mode=SelectSelectorMode.DROPDOWN
-                    )
-                )
-            }
-        )
-
-        if user_input is not None:
-            depot_id = user_input[CONF_PARENT_ID]
-            self._div_depot_id = depot_id
-            if not _investments_of_depot(self.hass, depot_id):
-                return self.async_abort(reason="no_investments_in_depot")
-            return await self.async_step_add_reinvest_details()
-
-        return self.async_show_form(
-            step_id="add_reinvest", data_schema=schema, errors=errors
-        )
-
-    async def async_step_add_reinvest_details(
-        self, user_input: dict[str, Any] | None = None
-    ) -> FlowResult:
-        if not getattr(self, "_div_depot_id", None):
-            return self.async_abort(reason="no_depots")
-
-        errors: dict[str, str] = {}
-
-        inv_entries = _investments_of_depot(self.hass, self._div_depot_id)
-        if not inv_entries:
-            return self.async_abort(reason="no_investments_in_depot")
-
-        inv_opts = [
-            {"label": e.data.get("isin") or e.title, "value": e.entry_id}
-            for e in inv_entries
-        ]
-        inst_all = _existing_instruments(self.hass)
-        inst_opts = [
-            {"label": _instrument_label(e), "value": e.entry_id} for e in inst_all
-        ]
-
-        schema = vol.Schema(
-            {
-                vol.Required("investment_entry_id"): SelectSelector(
-                    SelectSelectorConfig(
-                        options=inv_opts, mode=SelectSelectorMode.DROPDOWN
-                    )
-                ),
-                vol.Optional("instrument_entry_id"): SelectSelector(
-                    SelectSelectorConfig(
-                        options=inst_opts, mode=SelectSelectorMode.DROPDOWN
-                    )
-                ),
-                vol.Required("qty"): TextSelector(TextSelectorConfig(type="text")),
-                vol.Required("price"): TextSelector(TextSelectorConfig(type="text")),
-                vol.Required("fees"): TextSelector(TextSelectorConfig(type="text")),
-                vol.Required("date", default=date.today().isoformat()): DateSelector(),
-                vol.Optional("ext_id"): TextSelector(TextSelectorConfig(type="text")),
-                vol.Optional("note"): TextSelector(TextSelectorConfig(type="text")),
-            }
-        )
-
-        if user_input is not None:
-            try:
-                qty = _parse_float(self.hass, user_input.get("qty"))
-                price = _parse_float(self.hass, user_input.get("price"))
-                fees = _parse_float(self.hass, user_input.get("fees") or 0.0)
-                d = str(user_input.get("date") or "").strip()
-                _ = date.fromisoformat(d) if d else None
-                if qty <= 0 or price <= 0:
-                    errors["base"] = "qty_price_positive_required"
-            except ValueError:
-                errors["base"] = "invalid_date_required"
-            except Exception:
-                errors["base"] = "invalid_decimal"
-            else:
-                inv_id = user_input.get("investment_entry_id")
-                inst_id = user_input.get("instrument_entry_id")
-                if inst_id:
-                    inv_entry = next(
-                        (e for e in inv_entries if e.entry_id == inv_id), None
-                    )
-                    inst_entry = next(
-                        (i for i in inst_all if i.entry_id == inst_id), None
-                    )
-                    if not inv_entry or not inst_entry:
-                        errors["base"] = (
-                            "instrument_not_found"
-                            if not inst_entry
-                            else "investment_not_found"
-                        )
-                    else:
-                        inv_isin = (inv_entry.data.get("isin") or "").upper()
-                        inst_isin = (inst_entry.data.get(CONF_ISIN) or "").upper()
-                        if inv_isin != inst_isin:
-                            errors["base"] = "instrument_isin_mismatch"
-
-                if not errors:
-                    gross = qty * price
-                    await self.hass.services.async_call(
-                        DOMAIN,
-                        "transaction_add",
-                        {
-                            "investment_entry_id": inv_id,
-                            "type": "REINVEST",
-                            "date": d,
-                            "qty": qty,
-                            "price": price,
-                            "fees": fees,
-                            "gross": gross,
-                            "instrument_entry_id": inst_id,
-                            "ext_id": user_input.get("ext_id"),
-                            "note": user_input.get("note"),
-                        },
-                        blocking=True,
-                    )
-                    return self.async_abort(reason="reinvest_recorded")
-
-        return self.async_show_form(
-            step_id="add_reinvest_details", data_schema=schema, errors=errors
-        )
-
-    # -------- FEE --------
-    async def async_step_add_fee(
-        self, user_input: dict[str, Any] | None = None
-    ) -> FlowResult:
-        depots = _existing_depots(self.hass)
-        if not depots:
-            return self.async_abort(reason="no_depots")
-
-        errors: dict[str, str] = {}
-        depot_opts = [{"label": t, "value": i} for t, i in depots.items()]
-        schema = vol.Schema(
-            {
-                vol.Required(CONF_PARENT_ID): SelectSelector(
-                    SelectSelectorConfig(
-                        options=depot_opts, mode=SelectSelectorMode.DROPDOWN
-                    )
-                )
-            }
-        )
-        if user_input is not None:
-            depot_id = user_input[CONF_PARENT_ID]
-            self._div_depot_id = depot_id
-            if not _investments_of_depot(self.hass, depot_id):
-                return self.async_abort(reason="no_investments_in_depot")
-            return await self.async_step_add_fee_details()
-        return self.async_show_form(
-            step_id="add_fee", data_schema=schema, errors=errors
-        )
-
-    async def async_step_add_fee_details(
-        self, user_input: dict[str, Any] | None = None
-    ) -> FlowResult:
-        if not self._div_depot_id:
-            return self.async_abort(reason="no_depots")
-
-        errors: dict[str, str] = {}
-        inv_entries = _investments_of_depot(self.hass, self._div_depot_id)
-        if not inv_entries:
-            return self.async_abort(reason="no_investments_in_depot")
-
-        inv_opts = [
-            {"label": e.data.get("isin") or e.title, "value": e.entry_id}
-            for e in inv_entries
-        ]
-
-        schema = vol.Schema(
-            {
-                vol.Required("investment_entry_id"): SelectSelector(
-                    SelectSelectorConfig(
-                        options=inv_opts, mode=SelectSelectorMode.DROPDOWN
-                    )
-                ),
-                vol.Required("fees"): TextSelector(TextSelectorConfig(type="text")),
-                vol.Required("date", default=date.today().isoformat()): DateSelector(),
-                vol.Optional("ext_id"): TextSelector(TextSelectorConfig(type="text")),
-                vol.Optional("note"): TextSelector(TextSelectorConfig(type="text")),
-            }
-        )
-
-        if user_input is not None:
-            try:
-                fees = _parse_float(self.hass, user_input.get("fees"))
-                d = str(user_input.get("date") or "").strip()
-                _ = date.fromisoformat(d) if d else None
-            except ValueError:
-                errors["base"] = "invalid_date_required"
-            except Exception:
-                errors["base"] = "invalid_decimal"
-            else:
-                inv_id = user_input.get("investment_entry_id")
-                await self.hass.services.async_call(
-                    DOMAIN,
-                    "transaction_add",
-                    {
-                        "investment_entry_id": inv_id,
-                        "type": "FEE",
-                        "date": d,
-                        "fees": fees,
-                        "ext_id": user_input.get("ext_id"),
-                        "note": user_input.get("note"),
-                    },
-                    blocking=True,
-                )
-                return self.async_abort(reason="fee_recorded")
-
-        return self.async_show_form(
-            step_id="add_fee_details", data_schema=schema, errors=errors
-        )
-
-    # -------- SPLIT --------
-    async def async_step_add_split(
-        self, user_input: dict[str, Any] | None = None
-    ) -> FlowResult:
-        depots = _existing_depots(self.hass)
-        if not depots:
-            return self.async_abort(reason="no_depots")
-
-        errors: dict[str, str] = {}
-        depot_opts = [{"label": t, "value": i} for t, i in depots.items()]
-        schema = vol.Schema(
-            {
-                vol.Required(CONF_PARENT_ID): SelectSelector(
-                    SelectSelectorConfig(
-                        options=depot_opts, mode=SelectSelectorMode.DROPDOWN
-                    )
-                )
-            }
-        )
-        if user_input is not None:
-            depot_id = user_input[CONF_PARENT_ID]
-            self._sell_depot_id = depot_id
-            if not _investments_of_depot(self.hass, depot_id):
-                return self.async_abort(reason="no_investments_in_depot")
-            return await self.async_step_add_split_details()
-        return self.async_show_form(
-            step_id="add_split", data_schema=schema, errors=errors
-        )
-
-    async def async_step_add_split_details(
-        self, user_input: dict[str, Any] | None = None
-    ) -> FlowResult:
-        if not self._sell_depot_id:
-            return self.async_abort(reason="no_depots")
-
-        errors: dict[str, str] = {}
-        inv_entries = _investments_of_depot(self.hass, self._sell_depot_id)
-        if not inv_entries:
-            return self.async_abort(reason="no_investments_in_depot")
-
-        inv_opts = [
-            {"label": e.data.get("isin") or e.title, "value": e.entry_id}
-            for e in inv_entries
-        ]
-
-        schema = vol.Schema(
-            {
-                vol.Required("investment_entry_id"): SelectSelector(
-                    SelectSelectorConfig(
-                        options=inv_opts, mode=SelectSelectorMode.DROPDOWN
-                    )
-                ),
-                vol.Optional("factor"): TextSelector(TextSelectorConfig(type="text")),
-                vol.Optional("numerator"): TextSelector(
-                    TextSelectorConfig(type="text")
-                ),
-                vol.Optional("denominator"): TextSelector(
-                    TextSelectorConfig(type="text")
-                ),
-                vol.Required("date", default=date.today().isoformat()): DateSelector(),
-                vol.Optional("ext_id"): TextSelector(TextSelectorConfig(type="text")),
-                vol.Optional("note"): TextSelector(TextSelectorConfig(type="text")),
-            }
-        )
-
-        if user_input is not None:
-            try:
-                d = str(user_input.get("date") or "").strip()
-                _ = date.fromisoformat(d) if d else None
-
-                factor_raw = (user_input.get("factor") or "").strip()
-                num_raw = (user_input.get("numerator") or "").strip()
-                den_raw = (user_input.get("denominator") or "").strip()
-
-                factor = _parse_float(self.hass, factor_raw) if factor_raw else 0.0
-                numerator = _parse_float(self.hass, num_raw) if num_raw else 0.0
-                denominator = _parse_float(self.hass, den_raw) if den_raw else 0.0
-
-                if factor <= 0.0 and not (numerator > 0.0 and denominator > 0.0):
-                    errors["base"] = "split_need_factor_or_ratio"
-            except ValueError:
-                errors["base"] = "invalid_date_required"
-            except Exception:
-                errors["base"] = "invalid_decimal"
-            else:
-                if not errors:
-                    payload: dict[str, Any] = {
-                        "investment_entry_id": user_input.get("investment_entry_id"),
-                        "type": "SPLIT",
-                        "date": d,
-                        "note": user_input.get("note"),
-                        "ext_id": user_input.get("ext_id"),
-                    }
-                    if factor > 0.0:
-                        payload["factor"] = factor
-                    else:
-                        payload["numerator"] = numerator
-                        payload["denominator"] = denominator
-
-                    await self.hass.services.async_call(
-                        DOMAIN, "transaction_add", payload, blocking=True
-                    )
-                    return self.async_abort(reason="split_recorded")
-
-        return self.async_show_form(
-            step_id="add_split_details", data_schema=schema, errors=errors
-        )
-
-    # -------- Options flow passthrough --------
-    @staticmethod
-    @callback
-    def async_get_options_flow(
-        entry: config_entries.ConfigEntry,
-    ) -> config_entries.OptionsFlow:
-        return OptionsFlowFactory(entry)
-
-
-class OptionsFlowFactory(config_entries.OptionsFlow):
     def __init__(self, entry: config_entries.ConfigEntry) -> None:
-        self.entry = entry
+        self._entry = entry
 
     async def async_step_init(
         self, user_input: dict[str, Any] | None = None
     ) -> FlowResult:
+        """Route based on entry type."""
+        et = self._entry.data.get(ENTRY_TYPE)
+        if et == ENTRY_TYPE_DEPOT:
+            return await self._step_depot(user_input)
+        if et == ENTRY_TYPE_INSTRUMENT:
+            return await self._step_instrument(user_input)
+        return self.async_abort(reason="no_options")
+
+    async def _step_depot(self, user_input: dict[str, Any] | None = None) -> FlowResult:
+        """Allow renaming depot title (unique guard)."""
+        errors: dict[str, str] = {}
+        current_name = (
+            self._entry.data.get(CONF_NAME) or self._entry.title or ""
+        ).strip()
+
+        schema = vol.Schema(
+            {
+                vol.Required(CONF_NAME, default=current_name): TextSelector(
+                    TextSelectorConfig(type="text")
+                )
+            }
+        )
+
+        if user_input is None:
+            return self.async_show_form(step_id="init", data_schema=schema)
+
+        new_name = (user_input[CONF_NAME] or "").strip()
+        for e in _existing_entries(self.hass, ENTRY_TYPE_DEPOT):
+            if e.entry_id != self._entry.entry_id and (e.title or "") == new_name:
+                errors["base"] = "depot_name_exists"
+                break
+
+        if errors:
+            return self.async_show_form(
+                step_id="init", data_schema=schema, errors=errors
+            )
+
+        new_data = dict(self._entry.data)
+        new_data[CONF_NAME] = new_name
+        _LOGGER.debug(
+            "options_flow.depot write | entry_id=%s | write_title=%s | write_data=%s",
+            self._entry.entry_id,
+            new_name,
+            new_data,
+        )
+        self.hass.config_entries.async_update_entry(
+            self._entry, title=new_name, data=new_data
+        )
+        return self.async_create_entry(title="", data={})
+
+    async def _step_instrument(
+        self, user_input: dict[str, Any] | None = None
+    ) -> FlowResult:
+        """Change selected exchange/currency and update interval for an instrument."""
+        errors: dict[str, str] = {}
+        isin = self._entry.data.get(CONF_ISIN)
+        session = aiohttp_client.async_get_clientsession(self.hass)
+        client = IngApiClient(session)
+
+        items: list[dict[str, Any]] = []
+        try:
+            data = await client.fetch_exchanges(isin)
+            items = (data or {}).get("items") or []
+            _LOGGER.debug(
+                "options_flow.instrument fetched exchanges | entry_id=%s | isin=%s | items_count=%s | codes=%s",
+                self._entry.entry_id,
+                isin,
+                len(items),
+                [str(i.get("exchangeCode") or "") for i in items],
+            )
+        except IngApiError as ex:
+            _LOGGER.debug("options_flow.instrument fetch_exchanges error: %s", ex)
+            errors["base"] = "cannot_connect"
+
+        default_ex = self._entry.data.get(CONF_EXCHANGE_CODE)
+        default_ccy = self._entry.data.get(CONF_CURRENCY_SIGN)
+        default_interval = self._entry.options.get(
+            CONF_UPDATE_INTERVAL, DEFAULT_UPDATE_INTERVAL
+        )
+
+        _, _, schema = IsinDepotConfigFlow()._build_select_options_and_schema(
+            items, default_ex, default_ccy, default_interval
+        )
+
+        if user_input is None:
+            _LOGGER.debug(
+                "options_flow.instrument show_form defaults | entry_id=%s | default_ex=%s | default_ccy=%s | default_interval=%s",
+                self._entry.entry_id,
+                default_ex,
+                default_ccy,
+                default_interval,
+            )
+            return self.async_show_form(
+                step_id="init", data_schema=schema, errors=errors
+            )
+
+        ex_code = user_input[CONF_EXCHANGE_CODE]
+        ccy_sign = user_input[CONF_CURRENCY_SIGN]
+        interval = int(user_input[CONF_UPDATE_INTERVAL])
+
+        ex_name = ex_code
+        for it in items:
+            if str(it.get("exchangeCode") or "") == ex_code:
+                ex_name = str(it.get("exchangeName") or ex_code)
+                break
+
+        ccy_name = ccy_sign
+        for it in items:
+            sign = str(it.get("currencySign") or it.get("currencyIsoCode") or "")
+            if sign == ccy_sign:
+                ccy_name = str(it.get("currencyName") or ccy_sign)
+                break
+
+        new_data = dict(self._entry.data)
+        new_data[CONF_EXCHANGE_CODE] = ex_code
+        new_data[CONF_EXCHANGE_NAME] = ex_name
+        new_data[CONF_CURRENCY_SIGN] = ccy_sign
+        new_data[CONF_CURRENCY_NAME] = ccy_name
+
+        new_options = dict(self._entry.options)
+        new_options[CONF_UPDATE_INTERVAL] = interval
+
+        _LOGGER.debug(
+            "options_flow.instrument write | entry_id=%s | write_data=%s | write_options=%s",
+            self._entry.entry_id,
+            new_data,
+            new_options,
+        )
+
+        # Persist
+        self.hass.config_entries.async_update_entry(
+            self._entry, data=new_data, options=new_options
+        )
+
+        # Trigger refresh
+        coord = await get_coordinator_for_instrument(self.hass, self._entry.entry_id)
+        if coord:
+            await coord.async_request_refresh()
+            _LOGGER.debug(
+                "options_flow.instrument refresh done | entry_id=%s | coordinator.price=%s",
+                self._entry.entry_id,
+                getattr(coord, "price", None),
+            )
+
         return self.async_create_entry(title="", data={})

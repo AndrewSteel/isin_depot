@@ -1,3 +1,18 @@
+"""
+Sensors for isin_depot.
+
+Design goals
+------------
+- Instrument creates:
+  - Main price sensor -> entity_id: sensor.{isin}_price, name "Price"
+  - One sub-sensor per exchange -> entity_id: sensor.{isin}_{exchangeCode},
+    friendly name "{exchangeCode} ({exchangeName})"
+- Device name = ISIN (no exchange/currency suffix).
+- Selected exchange/currency comes from the current ConfigEntry.data (instant feedback).
+- Price and 'price_change_date' follow the selected exchange immediately
+  (coordinator returns them from the chosen item).
+"""
+
 from __future__ import annotations
 
 import logging
@@ -7,6 +22,8 @@ from typing import Any
 from homeassistant.components.sensor import SensorEntity
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant, callback
+from homeassistant.helpers import device_registry as dr
+from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.helpers.entity import DeviceInfo
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
@@ -25,16 +42,28 @@ from .const import (
     ENTRY_TYPE_INVESTMENT,
     SIGNAL_INVESTMENT_CHANGED,
 )
-from .coordinator import get_coordinator_for_instrument  # async factory
+from .coordinator import get_coordinator_for_instrument
 from .helpers_storage import InitialLot
 
 _LOGGER = logging.getLogger(__name__)
 
-# ------------------------- small helpers -------------------------
+# ------------------------- helpers -------------------------
+
+
+def _slug(s: str) -> str:
+    """Return a HA-safe slug (lowercase, [a-z0-9_])."""
+    return "".join(ch if ch.isalnum() else "_" for ch in (s or "")).lower()
+
+
+def _eid_price_from_isin(isin: str) -> str:
+    return f"sensor.{_slug(isin)}_price"
+
+
+def _eid_exchange_from_isin(isin: str, code: str) -> str:
+    return f"sensor.{_slug(isin)}_{_slug(code)}"
 
 
 def _get_depot_title(hass: HomeAssistant, depot_id: str | None) -> str:
-    """Return a human-friendly depot title."""
     if not depot_id:
         return "Depot"
     entry = hass.config_entries.async_get_entry(depot_id)
@@ -42,7 +71,6 @@ def _get_depot_title(hass: HomeAssistant, depot_id: str | None) -> str:
 
 
 def _matching_instruments(hass: HomeAssistant, isin: str) -> list[ConfigEntry]:
-    """Find instrument entries that match an ISIN."""
     out: list[ConfigEntry] = []
     isin_u = (isin or "").upper()
     for e in hass.config_entries.async_entries(DOMAIN):
@@ -53,32 +81,19 @@ def _matching_instruments(hass: HomeAssistant, isin: str) -> list[ConfigEntry]:
 
 
 def _preferred_instrument_id(store: dict, inv_entry_id: str) -> str | None:
-    """Read preferred instrument id from storage meta for a given investment."""
     rec = store.get(inv_entry_id) or {}
     meta = rec.get("meta") or {}
     return meta.get("instrument_entry_id_preferred")
 
 
 def _label_for_instrument(e: ConfigEntry) -> str:
-    """Build a short label for an instrument entry."""
     isin = e.data.get(CONF_ISIN) or "—"
     ex = e.data.get(CONF_EXCHANGE_CODE) or "—"
     cur = e.data.get(CONF_CURRENCY_SIGN) or "—"
     return f"{isin} · {ex} · {cur}"
 
 
-def _sorted_txs(rec: dict) -> list[dict]:
-    """Return transactions sorted by date string."""
-    txs = list(rec.get("transactions") or [])
-    try:
-        txs.sort(key=lambda t: str(t.get("date") or ""))
-    except Exception:
-        pass
-    return txs
-
-
 def _flt(x: Any, default: float = 0.0) -> float:
-    """Convert to float with safe default."""
     try:
         if x is None:
             return default
@@ -87,152 +102,80 @@ def _flt(x: Any, default: float = 0.0) -> float:
         return default
 
 
-# ------------------------- position calculation (reused) -------------------------
-
-
-@dataclass
-class PositionCalc:
-    remaining_qty: float
-    market_price: float
-    market_value: float
-    realized_pnl: float
-    dividends_total: float
-    fees_total: float
-
-
-def _fifo_realized_pnl_and_remaining(txs: list[dict]) -> tuple[float, float]:
-    """
-    Process transactions in chronological order.
-
-    BUY/REINVEST -> add lot (qty at price). SPLIT adjusts all lot qty by factor.
-    SELL -> match against lots FIFO to compute realized pnl (exclude fees).
-    Returns (realized_pnl, remaining_qty).
-    """
-    lots: list[tuple[float, float]] = []  # (qty, unit_cost)
-    realized = 0.0
-    for tx in txs:
-        t = str(tx.get("type") or "").upper()
-        if t in ("BUY", "REINVEST"):
-            qty = max(0.0, _flt(tx.get("qty")))
-            price = _flt(tx.get("price"))
-            if qty > 0.0:
-                lots.append((qty, price))
-        elif t == "SELL":
-            sell_qty = max(0.0, _flt(tx.get("qty")))
-            sell_price = _flt(tx.get("price"))
-            if sell_qty <= 0.0:
-                continue
-            q = sell_qty
-            i = 0
-            while q > 1e-12 and i < len(lots):
-                lot_qty, lot_cost = lots[i]
-                take = min(q, lot_qty)
-                realized += (sell_price - lot_cost) * take
-                lot_qty -= take
-                q -= take
-                if lot_qty <= 1e-12:
-                    lots.pop(i)
-                else:
-                    lots[i] = (lot_qty, lot_cost)
-                    i += 1
-        elif t == "SPLIT":
-            factor = _flt(tx.get("factor"))
-            if factor <= 0.0:
-                num = _flt(tx.get("numerator"))
-                den = _flt(tx.get("denominator"))
-                factor = (num / den) if (num > 0 and den > 0) else 0.0
-            if factor > 0.0 and lots:
-                lots = [(qty * factor, cost) for (qty, cost) in lots]
-        # DIVIDEND/FEE: no qty impact
-    remaining_qty = sum(q for q, _ in lots)
-    return realized, remaining_qty
-
-
-def _calc_position(rec: dict, current_price: float) -> PositionCalc:
-    """Compute position aggregates for a record and a current price."""
-    # Start with transactions; prepend Initial-Lot als synthetische BUY
-    txs = _sorted_txs(rec)
-
-    il = rec.get("initial_lot") or {}
-    il_qty = _flt(il.get("qty"))
-    il_price = _flt(il.get("price"))
-    il_fees = _flt(il.get("fees"))
-    if il_qty > 0.0:
-        # Leere date → sortiert lexikographisch ganz vorne
-        txs = [
-            {
-                "type": "BUY",
-                "date": "",
-                "qty": il_qty,
-                "price": il_price,
-                "fees": il_fees,
-            }
-        ] + txs
-
-    realized_pnl, remaining_qty = _fifo_realized_pnl_and_remaining(txs)
-
-    # Sum dividends (DIVIDEND gross; also REINVEST.gross if provided)
-    dividends_total = 0.0
-    for tx in txs:
-        t = str(tx.get("type") or "").upper()
-        if t == "DIVIDEND" or t == "REINVEST":
-            dividends_total += _flt(tx.get("gross"))
-
-    # Sum all fees (any tx.fees) – inkludiert Initial-Lot-Fees via synthetische BUY
-    fees_total = sum(_flt(tx.get("fees")) for tx in txs)
-
-    market_value = remaining_qty * max(0.0, current_price)
-    return PositionCalc(
-        remaining_qty=remaining_qty,
-        market_price=max(0.0, current_price),
-        market_value=market_value,
-        realized_pnl=realized_pnl,
-        dividends_total=dividends_total,
-        fees_total=fees_total,
-    )
-
-
-# ------------------------- platform setup -------------------------
+# ------------------------- setup -------------------------
 
 
 async def async_setup_entry(
     hass: HomeAssistant, entry: ConfigEntry, async_add_entities: AddEntitiesCallback
 ) -> None:
-    """Create sensors for instrument, depot and investment entries."""
+    """Set up sensors for a config entry."""
     etype = entry.data.get(ENTRY_TYPE)
 
-    # Beim ersten Setup eines Investments: bootstrap_tx → Store (Initial-Lot + preferred instrument)
+    # Bootstrap initial lot for investments (robust)
     if etype == ENTRY_TYPE_INVESTMENT:
         store = hass.data.get(DOMAIN, {}).get(DATA_TX_STORE)
-        if store and not store.get_raw(entry.entry_id):
+        if store:
             boot = entry.data.get("bootstrap_tx") or {}
-            qty = boot.get("qty") or 0.0
-            price = boot.get("price") or 0.0
-            fees = boot.get("fees") or 0.0
-            buy_date = boot.get("date") or ""
-            if any([qty, price, fees, buy_date]):
+            rec = store.get_raw(entry.entry_id)
+
+            def _is_empty(r: dict | None) -> bool:
+                if r is None:
+                    return True
+                txs = r.get("transactions") or []
+                return len(txs) == 0 and not r.get("initial_lot")
+
+            if boot and _is_empty(rec):
                 lot = InitialLot(
-                    qty=float(qty or 0.0),
-                    price=float(price or 0.0),
-                    fees=float(fees or 0.0),
-                    buy_date=str(buy_date or ""),
+                    qty=float(boot.get("qty") or 0.0),
+                    price=float(boot.get("price") or 0.0),
+                    fees=float(boot.get("fees") or 0.0),
+                    buy_date=str(boot.get("date") or ""),
                 )
                 store.set_initial_lot(entry.entry_id, lot)
-                # preferred instrument in meta setzen
                 inst_pref = entry.data.get("instrument_entry_id_preferred") or boot.get(
                     "instrument_entry_id"
                 )
-                rec = store.get_raw(entry.entry_id)
-                if inst_pref and rec is not None:
-                    rec.setdefault("meta", {})["instrument_entry_id_preferred"] = (
-                        inst_pref
-                    )
+                rec = store.get_raw(entry.entry_id) or {}
+                rec.setdefault("meta", {})
+                if inst_pref:
+                    rec["meta"]["instrument_entry_id_preferred"] = inst_pref
                 await store.async_save()
+                _LOGGER.debug(
+                    "sensor.bootstrap initial_lot | inv=%s | lot=%s | inst_pref=%s",
+                    entry.entry_id,
+                    lot,
+                    inst_pref,
+                )
 
     entities: list[SensorEntity] = []
 
     if etype == ENTRY_TYPE_INSTRUMENT:
-        entities.append(InstrumentPriceSensor(hass, entry))
+        isin = entry.data.get(CONF_ISIN) or ""
+        price_entity_id = _eid_price_from_isin(isin)
+        entities.append(
+            InstrumentPriceSensor(hass, entry, desired_entity_id=price_entity_id)
+        )
+
+        coord = await get_coordinator_for_instrument(hass, entry.entry_id)
+        if coord and getattr(coord, "data", None):
+            items = (coord.data or {}).get("items") or []
+            _LOGGER.debug(
+                "sensor.setup exchanges | entry_id=%s | isin=%s | items_count=%s | codes=%s",
+                entry.entry_id,
+                isin,
+                len(items),
+                [str(i.get("exchangeCode") or "") for i in items],
+            )
+            for it in items:
+                ex_code = str(it.get("exchangeCode") or "")
+                if not ex_code:
+                    continue
+                sub_eid = _eid_exchange_from_isin(isin, ex_code)
+                entities.append(
+                    InstrumentExchangeSensor(
+                        hass, entry, ex_code, desired_entity_id=sub_eid
+                    )
+                )
 
     elif etype == ENTRY_TYPE_DEPOT:
         entities.append(DepotMarketValueSensor(hass, entry))
@@ -244,33 +187,449 @@ async def async_setup_entry(
 
     if entities:
         async_add_entities(entities)
+        _LOGGER.debug(
+            "sensor.setup done | entry_id=%s | entities=%s",
+            entry.entry_id,
+            len(entities),
+        )
 
 
-# ------------------------- investment sensors -------------------------
+# ------------------------- instrument sensors -------------------------
+
+
+class InstrumentPriceSensor(SensorEntity):
+    """Live price sensor for the selected exchange/currency of an instrument."""
+
+    _attr_should_poll = False
+    _attr_icon = "mdi:chart-line"
+
+    def __init__(
+        self, hass: HomeAssistant, entry: ConfigEntry, *, desired_entity_id: str
+    ) -> None:
+        """
+        Main instrument sensor, state is the 'last' of the user-selected exchange.
+
+        The entity_id is deterministically set at construction time to "sensor.{isin}_price".
+        """
+        self.hass = hass
+        self.entry = entry
+
+        isin = entry.data.get(CONF_ISIN) or "—"
+
+        # Device name: ISIN only
+        self._device_info = DeviceInfo(
+            identifiers={(DOMAIN, f"instrument:{entry.entry_id}")},
+            manufacturer="isin_depot",
+            model="Instrument",
+            name=isin,
+        )
+
+        self.entity_id = desired_entity_id
+
+        self._attr_name = "Price"
+        self._attr_unique_id = f"{entry.entry_id}_price"
+        self._state: float | None = None
+
+    @property
+    def device_info(self) -> DeviceInfo:
+        return self._device_info
+
+    @property
+    def native_value(self) -> float | None:
+        return self._state
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        sel_code = self.entry.data.get(CONF_EXCHANGE_CODE)
+        sel_sign = self.entry.data.get(CONF_CURRENCY_SIGN)
+
+        coord = (
+            self.hass.data.get(DOMAIN, {})
+            .get("coordinators", {})
+            .get(f"instrument:{self.entry.entry_id}")
+        )
+        d = getattr(coord, "data", None) or {}
+
+        ex_name = None
+        ex_id = None
+        ccy_id = None
+        for ex in d.get("exchanges", []) or []:
+            if ex.get("exchangeCode") == sel_code:
+                ex_name = ex.get("exchangeName")
+                ex_id = ex.get("exchangeId")
+                ccy_id = ex.get("currencyId")
+                break
+
+        attrs = {
+            "name": d.get("name"),
+            "isin": self.entry.data.get(CONF_ISIN),
+            "price_change_date": d.get("priceChangeDate"),
+            "additional_meta": d.get("additionalMetaInformation"),
+            "selected_currency": {"sign": sel_sign, "id": ccy_id},
+            "selected_exchange": {"code": sel_code, "name": ex_name, "id": ex_id},
+            # ↓↓↓ NEU: Transparenz für Nutzer
+            "market_open": d.get("marketOpen"),
+            "effective_update_interval": d.get("effectiveUpdateInterval"),
+        }
+        _LOGGER.debug(
+            "price_sensor.attrs | entry_id=%s | selected_code=%s selected_sign=%s | attrs=%s",
+            self.entry.entry_id,
+            sel_code,
+            sel_sign,
+            attrs,
+        )
+        return attrs
+
+    async def async_added_to_hass(self) -> None:
+        coord = await get_coordinator_for_instrument(self.hass, self.entry.entry_id)
+        if coord:
+            self._update_from_registry()
+            coord.async_add_listener(self._on_price_update)
+
+        try:
+            ent_reg = er.async_get(self.hass)
+            ent_entry = ent_reg.async_get(self.entity_id)
+            if ent_entry and ent_entry.device_id:
+                dev_reg = dr.async_get(self.hass)
+                dev_entry = dev_reg.async_get(ent_entry.device_id)
+                want = self.entry.data.get(CONF_ISIN) or dev_entry.name
+                if dev_entry and want and dev_entry.name != want:
+                    dev_reg.async_update_device(ent_entry.device_id, name=want)
+        except Exception:
+            _LOGGER.debug("Device name normalize failed for %s", self.entity_id)
+
+    async def async_will_remove_from_hass(self) -> None:
+        coord = (
+            self.hass.data.get(DOMAIN, {})
+            .get("coordinators", {})
+            .get(f"instrument:{self.entry.entry_id}")
+        )
+        if coord:
+            try:
+                coord.async_remove_listener(self._on_price_update)
+            except Exception:
+                pass
+
+    @callback
+    def _on_price_update(self) -> None:
+        # Detailed debug of selected item vs coordinator payload
+        try:
+            coord = (
+                self.hass.data.get(DOMAIN, {})
+                .get("coordinators", {})
+                .get(f"instrument:{self.entry.entry_id}")
+            )
+            d = getattr(coord, "data", {}) or {}
+            sel_code = self.entry.data.get(CONF_EXCHANGE_CODE)
+            item = next(
+                (
+                    it
+                    for it in (d.get("items") or [])
+                    if str(it.get("exchangeCode") or "") == str(sel_code or "")
+                ),
+                None,
+            )
+            _LOGGER.debug(
+                "price_sensor.update | entry_id=%s | sel_code=%s | item_last=%s item_date=%s | coord_price=%s priceChangeDate=%s",
+                self.entry.entry_id,
+                sel_code,
+                (item or {}).get("last"),
+                (item or {}).get("date"),
+                getattr(coord, "price", None),
+                d.get("priceChangeDate"),
+            )
+        except Exception:
+            _LOGGER.debug("price_sensor.update debug failed", exc_info=True)
+
+        self._update_from_registry()
+        self.async_write_ha_state()
+
+    def _update_from_registry(self) -> None:
+        coord = (
+            self.hass.data.get(DOMAIN, {})
+            .get("coordinators", {})
+            .get(f"instrument:{self.entry.entry_id}")
+        )
+        price = 0.0
+        if coord and getattr(coord, "price", None) is not None:
+            try:
+                price = float(coord.price)
+            except Exception:
+                price = 0.0
+        self._state = round(price, 6)
+        _LOGGER.debug(
+            "price_sensor.state | entry_id=%s | state(price)=%s",
+            self.entry.entry_id,
+            self._state,
+        )
+
+
+class InstrumentExchangeSensor(SensorEntity):
+    """Per-exchange live sensor derived from the `exchanges` endpoint."""
+
+    _attr_should_poll = False
+    _attr_icon = "mdi:chart-line-variant"
+
+    def __init__(
+        self,
+        hass: HomeAssistant,
+        entry: ConfigEntry,
+        exchange_code: str,
+        *,
+        desired_entity_id: str,
+    ) -> None:
+        """
+        Child sensor for a specific exchange present in `exchanges.items`.
+
+        entity_id is set at construction time to "sensor.{isin}_{exchangeCode}".
+        State is the `last` price for that exchange.
+        """
+        self.hass = hass
+        self.entry = entry
+        self.exchange_code = exchange_code
+
+        self.entity_id = desired_entity_id
+
+        self._attr_name = f"{exchange_code}"
+        self._attr_unique_id = f"{entry.entry_id}_ex_{exchange_code}"
+
+        self._device_info = DeviceInfo(
+            identifiers={(DOMAIN, f"instrument:{entry.entry_id}")},
+            manufacturer="isin_depot",
+            model="Instrument",
+        )
+
+        self._state: float | None = None
+        self._attrs: dict[str, Any] = {}
+
+    @property
+    def device_info(self) -> DeviceInfo:
+        return self._device_info
+
+    @property
+    def native_value(self) -> float | None:
+        return self._state
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        return self._attrs
+
+    async def async_added_to_hass(self) -> None:
+        coord = await get_coordinator_for_instrument(self.hass, self.entry.entry_id)
+        if coord:
+            self._refresh_from_coord(coord)
+            coord.async_add_listener(self._on_update)
+
+    async def async_will_remove_from_hass(self) -> None:
+        coord = (
+            self.hass.data.get(DOMAIN, {})
+            .get("coordinators", {})
+            .get(f"instrument:{self.entry.entry_id}")
+        )
+        if coord:
+            try:
+                coord.async_remove_listener(self._on_update)
+            except Exception:
+                pass
+
+    @callback
+    def _on_update(self) -> None:
+        coord = (
+            self.hass.data.get(DOMAIN, {})
+            .get("coordinators", {})
+            .get(f"instrument:{self.entry.entry_id}")
+        )
+        if coord:
+            self._refresh_from_coord(coord)
+            self.async_write_ha_state()
+
+    def _refresh_from_coord(self, coord) -> None:
+        """Rebuild state and attributes from the shared coordinator payload."""
+        d = getattr(coord, "data", None) or {}
+
+        # Find our exchange item
+        item: dict[str, Any] | None = None
+        for it in d.get("items") or []:
+            if str(it.get("exchangeCode") or "") == self.exchange_code:
+                item = it
+                break
+
+        last = _flt((item or {}).get("last"))
+        self._state = round(last, 6)
+
+        # Mapping details from instrumentheader.exchanges
+        ex_map = {}
+        for ex in d.get("exchanges") or []:
+            if ex.get("exchangeCode") == self.exchange_code:
+                ex_map = ex or {}
+                break
+
+        exchange_name = (item or {}).get("exchangeName") or ex_map.get("exchangeName")
+
+        label = (
+            f"{self.exchange_code} ({exchange_name})"
+            if exchange_name
+            else f"{self.exchange_code}"
+        )
+        self._attr_name = label
+
+        try:
+            ent_reg = er.async_get(self.hass)
+            ent_entry = ent_reg.async_get(self.entity_id)
+            if ent_entry and ent_entry.name != label:
+                ent_reg.async_update_entity(self.entity_id, name=label)
+        except Exception:
+            _LOGGER.debug("EntityRegistry name update failed for %s", self.entity_id)
+
+        self._attrs = {
+            "exchangeCode": self.exchange_code,
+            "exchangeName": exchange_name,
+            "bid": (item or {}).get("bid"),
+            "ask": (item or {}).get("ask"),
+            "last": (item or {}).get("last"),
+            "open": (item or {}).get("open"),
+            "close": (item or {}).get("close"),
+            "bidDate": (item or {}).get("bidDate"),
+            "askDate": (item or {}).get("askDate"),
+            "lastDate": (item or {}).get("date"),
+            "spread": (item or {}).get("spread"),
+            "spreadPercent": (item or {}).get("spreadPercent"),
+            "turnover": (item or {}).get("turnover"),
+            "volume": (item or {}).get("volume"),
+            "dailyHigh": (item or {}).get("dailyHigh"),
+            "dailyLow": (item or {}).get("dailyLow"),
+            "exchangeId": ex_map.get("exchangeId"),
+            "currencySymbol": ex_map.get("currencySymbol"),
+            "currencyId": ex_map.get("currencyId"),
+        }
+
+        _LOGGER.debug(
+            "sub_sensor.refresh | entry_id=%s | ex_code=%s | last=%s | lastDate=%s | name=%s | mapped_ids=%s",
+            self.entry.entry_id,
+            self.exchange_code,
+            self._state,
+            self._attrs.get("lastDate"),
+            exchange_name,
+            {
+                "exchangeId": ex_map.get("exchangeId"),
+                "currencyId": ex_map.get("currencyId"),
+            },
+        )
+
+
+# ------------------------- investment/depot sensors -------------------------
+
+
+@dataclass
+class PositionCalc:
+    """Computed investment metrics."""
+
+    remaining_qty: float
+    market_price: float
+    market_value: float
+    realized_pnl: float
+    dividends_total: float
+    fees_total: float
+
+
+def _sorted_txs(rec: dict) -> list[dict]:
+    txs = list(rec.get("transactions") or [])
+    try:
+        txs.sort(key=lambda t: str(t.get("date") or ""))
+    except Exception:
+        pass
+    return txs
+
+
+def _fifo_realized_pnl_and_remaining(txs: list[dict]) -> tuple[float, float]:
+    lots: list[dict[str, float]] = []
+    realized = 0.0
+    for t in txs:
+        tt = (t.get("type") or "").upper()
+        if tt == "BUY":
+            q = _flt(t.get("qty"))
+            p = _flt(t.get("price"))
+            f = _flt(t.get("fees"))
+            cps = p + (f / q if q else 0.0)
+            lots.append({"q": q, "cps": cps})
+        elif tt == "REINVEST":
+            gross = _flt(t.get("gross"))
+            price = _flt(t.get("price"))
+            fees = _flt(t.get("fees"))
+            qty = (gross - fees) / price if price else 0.0
+            if qty > 0:
+                lots.append({"q": qty, "cps": price})
+        elif tt == "DIVIDEND":
+            pass
+        elif tt == "FEE":
+            total_qty = sum(x["q"] for x in lots)
+            fee = _flt(t.get("fees"))
+            if fee and total_qty > 0:
+                per_share = fee / total_qty
+                for x in lots:
+                    x["cps"] += per_share
+        elif tt == "SELL":
+            qty_to_sell = _flt(t.get("qty"))
+            sell_price = _flt(t.get("price"))
+            fees = _flt(t.get("fees"))
+            remaining = qty_to_sell
+            proceeds = qty_to_sell * sell_price - fees
+            cost = 0.0
+            while remaining > 0 and lots:
+                first = lots[0]
+                take = min(remaining, first["q"])
+                cost += take * first["cps"]
+                first["q"] -= take
+                remaining -= take
+                if first["q"] <= 0.0:
+                    lots.pop(0)
+            realized += proceeds - cost
+    remaining_qty = sum(x["q"] for x in lots)
+    return realized, remaining_qty
+
+
+def _calc_position(rec: dict, market_price: float) -> PositionCalc:
+    txs = _sorted_txs(rec)
+    realized_pnl, remaining_qty = _fifo_realized_pnl_and_remaining(txs)
+    dividends_total = sum(
+        _flt(t.get("gross")) - _flt(t.get("fees"))
+        for t in txs
+        if (t.get("type") or "").upper() == "DIVIDEND"
+    )
+    fees_total = sum(
+        _flt(t.get("fees")) for t in txs if (t.get("type") or "").upper() == "FEE"
+    )
+    market_value = remaining_qty * _flt(market_price)
+    return PositionCalc(
+        remaining_qty=remaining_qty,
+        market_price=_flt(market_price),
+        market_value=market_value,
+        realized_pnl=realized_pnl,
+        dividends_total=dividends_total,
+        fees_total=fees_total,
+    )
 
 
 class _InvestmentBase(SensorEntity):
-    """Base class for investment value sensors."""
+    """Base class for investment-level sensors."""
 
     _attr_should_poll = False
-    _attr_icon = "mdi:cash"  # default; overridden in subclasses
+    _attr_icon = "mdi:cash"
 
     def __init__(self, hass: HomeAssistant, entry: ConfigEntry, kind: str) -> None:
         self.hass = hass
         self.entry = entry
-        self.kind = kind  # "market" or "total"
+        self.kind = kind
         self._unsub: callable | None = None
 
         isin = entry.data.get(CONF_ISIN) or entry.data.get("isin") or "—"
         depot_id = entry.data.get(CONF_PARENT_ID)
         depot = _get_depot_title(hass, depot_id)
 
-        # Entity name starts with depot for better grouping/sorting.
         base = f"{depot} {isin} {'market value' if kind == 'market' else 'total value'}"
         self._attr_name = base
         self._attr_unique_id = f"{entry.entry_id}_{kind}_value"
 
-        # Attach to the depot device (no dedicated investment device).
         self._device_info = DeviceInfo(
             identifiers={(DOMAIN, f"depot:{depot_id}")}
             if depot_id
@@ -295,10 +654,7 @@ class _InvestmentBase(SensorEntity):
     def extra_state_attributes(self) -> dict[str, Any]:
         return self._attrs
 
-    # ---- price source helpers ----
-
     def _coordinator_from_registry(self, instrument_entry_id: str | None):
-        """Lookup (synchronously) the coordinator in hass.data registry."""
         if not instrument_entry_id:
             return None
         return (
@@ -308,7 +664,6 @@ class _InvestmentBase(SensorEntity):
         )
 
     def _current_price_and_source(self) -> tuple[float, str | None, str | None]:
-        """Return (price, instrument_entry_id_used, instrument_label). Never awaits."""
         store = self.hass.data.get(DOMAIN, {}).get(DATA_TX_DATA, {})
         inv_id = self.entry.entry_id
         pref_id = _preferred_instrument_id(store, inv_id)
@@ -318,7 +673,6 @@ class _InvestmentBase(SensorEntity):
             instrument = self.hass.config_entries.async_get_entry(pref_id)
 
         if instrument is None:
-            # Fallback: first instrument matching ISIN
             isin = self.entry.data.get("isin") or self.entry.data.get(CONF_ISIN) or ""
             candidates = _matching_instruments(self.hass, isin)
             instrument = candidates[0] if candidates else None
@@ -338,7 +692,6 @@ class _InvestmentBase(SensorEntity):
         return price, inst_id, label
 
     def _compute(self) -> None:
-        """Recompute state and attributes."""
         price, inst_id, inst_label = self._current_price_and_source()
 
         store = self.hass.data.get(DOMAIN, {}).get(DATA_TX_DATA, {})
@@ -357,7 +710,6 @@ class _InvestmentBase(SensorEntity):
             )
             self._state = round(total_value, 2)
 
-        # Attributes for visibility
         isin = self.entry.data.get("isin") or self.entry.data.get(CONF_ISIN) or "—"
         depot_id = self.entry.data.get(CONF_PARENT_ID)
         depot = _get_depot_title(self.hass, depot_id)
@@ -373,9 +725,16 @@ class _InvestmentBase(SensorEntity):
             "dividends_total": round(pos.dividends_total, 2),
             "fees_total": round(pos.fees_total, 2),
         }
+        _LOGGER.debug(
+            "investment.compute | entry_id=%s | kind=%s | price=%s | state=%s | attrs=%s",
+            self.entry.entry_id,
+            self.kind,
+            price,
+            self._state,
+            self._attrs,
+        )
 
     async def _ensure_coordinator_ready(self) -> None:
-        """Ensure a coordinator exists for current preferred (or fallback) instrument."""
         store = self.hass.data.get(DOMAIN, {}).get(DATA_TX_DATA, {})
         inv_id = self.entry.entry_id
         pref_id = _preferred_instrument_id(store, inv_id)
@@ -392,7 +751,6 @@ class _InvestmentBase(SensorEntity):
             await get_coordinator_for_instrument(self.hass, inst_id)
 
     async def async_added_to_hass(self) -> None:
-        # Make sure coordinator exists (async) and compute once
         await self._ensure_coordinator_ready()
         self._compute()
 
@@ -401,13 +759,11 @@ class _InvestmentBase(SensorEntity):
             self._compute()
             self.async_write_ha_state()
 
-        # Listen to investment changes (transactions/preferences)
         self._unsub = async_dispatcher_connect(
             self.hass, SIGNAL_INVESTMENT_CHANGED, _on_investment_changed
         )
 
-        # Listen to price updates of the instrument we actually use (preferred or fallback)
-        price, inst_id, _ = self._current_price_and_source()
+        _, inst_id, _ = self._current_price_and_source()
         if inst_id:
             coord = self._coordinator_from_registry(inst_id)
             if coord:
@@ -421,7 +777,6 @@ class _InvestmentBase(SensorEntity):
                 pass
             self._unsub = None
 
-        # Detach from coordinator (synchronous lookup) for whichever instrument was used
         _, inst_id, _ = self._current_price_and_source()
         if inst_id:
             coord = self._coordinator_from_registry(inst_id)
@@ -455,145 +810,6 @@ class InvestmentTotalValueSensor(_InvestmentBase):
         super().__init__(hass, entry, kind="total")
 
 
-# ------------------------- instrument price sensor -------------------------
-
-
-class InstrumentPriceSensor(SensorEntity):
-    """Live price sensor for a single instrument config entry."""
-
-    _attr_should_poll = False
-    _attr_icon = "mdi:chart-line"
-
-    def __init__(self, hass: HomeAssistant, entry: ConfigEntry) -> None:
-        self.hass = hass
-        self.entry = entry
-        self._unsub: callable | None = None
-
-        isin = entry.data.get(CONF_ISIN) or "—"
-        ex = entry.data.get(CONF_EXCHANGE_CODE) or "—"
-        ccy = entry.data.get(CONF_CURRENCY_SIGN) or "—"
-
-        # Device name without localized prefix (correction requested)
-        device_name = f"{isin} ({ex} · {ccy})"
-
-        self._attr_name = f"{isin} ({ex} · {ccy}) price"
-        self._attr_unique_id = f"{entry.entry_id}_price"
-
-        # Dedicated instrument device
-        self._device_info = DeviceInfo(
-            identifiers={(DOMAIN, f"instrument:{entry.entry_id}")},
-            manufacturer="isin_depot",
-            model="Instrument",
-            name=device_name,
-        )
-
-        self._state: float | None = None
-        self._attrs: dict[str, Any] = {}
-
-    @property
-    def device_info(self) -> DeviceInfo:
-        return self._device_info
-
-    @property
-    def native_value(self) -> float | None:
-        return self._state
-
-    @property
-    def extra_state_attributes(self) -> dict[str, Any]:
-        """
-        Rich attributes for user dashboards/graphs.
-
-        Based on coordinator data and the selected exchange/currency from the config
-        entry. We avoid duplicate flat fields; selection objects carry code/sign + name.
-        """
-        # Pull latest dict from coordinator (may be None on first tick)
-        coord = (
-            self.hass.data.get(DOMAIN, {})
-            .get("coordinators", {})
-            .get(f"instrument:{self.entry.entry_id}")
-        )
-        d = getattr(coord, "data", None) or {}
-
-        # Selected exchange/currency come from the entry config
-        ccy_sign = d.get("currencySign")
-        ex_code = d.get("exchangeCode")
-        ex_name = None
-        ex_id = None
-        ccy_id = None
-        # Iterate over exchanges
-        for exchange in d.get("exchanges", []):
-            if exchange.get("exchangeCode") == ex_code:
-                ex_name = exchange.get("exchangeName")
-                ex_id = exchange.get("exchangeId")
-                ccy_id = exchange.get("currencyId")
-                break
-
-        # ING header payload commonly carries these (if available)
-        attrs: dict[str, Any] = {
-            "name": d.get("name"),
-            "isin": d.get("isin") or self.entry.data.get(CONF_ISIN),
-            "price_change_date": d.get("priceChangeDate"),
-            "additional_meta": d.get("additionalMetaInformation"),
-            "selected_currency": {
-                "sign": ccy_sign,
-                "id": ccy_id,
-            },
-            "selected_exchange": {
-                "code": ex_code,
-                "name": ex_name,
-                "id": ex_id,
-            },
-        }
-        # Filter out empty dicts if nothing is set
-        if not any(attrs["selected_currency"].values()):
-            attrs["selected_currency"] = None
-        if not any(attrs["selected_exchange"].values()):
-            attrs["selected_exchange"] = None
-
-        return attrs
-
-    async def async_added_to_hass(self) -> None:
-        # Create/obtain coordinator and subscribe
-        coord = await get_coordinator_for_instrument(self.hass, self.entry.entry_id)
-        if coord:
-            # Read initial state from registered coordinator
-            self._update_from_registry()
-            coord.async_add_listener(self._on_price_update)
-
-    async def async_will_remove_from_hass(self) -> None:
-        # Detach listener using registry lookup (no await)
-        coord = (
-            self.hass.data.get(DOMAIN, {})
-            .get("coordinators", {})
-            .get(f"instrument:{self.entry.entry_id}")
-        )
-        if coord:
-            try:
-                coord.async_remove_listener(self._on_price_update)
-            except Exception:
-                pass
-
-    @callback
-    def _on_price_update(self) -> None:
-        self._update_from_registry()
-        self.async_write_ha_state()
-
-    def _update_from_registry(self) -> None:
-        coord = (
-            self.hass.data.get(DOMAIN, {})
-            .get("coordinators", {})
-            .get(f"instrument:{self.entry.entry_id}")
-        )
-        price = 0.0
-        if coord and getattr(coord, "price", None) is not None:
-            try:
-                price = float(coord.price)
-            except Exception:
-                price = 0.0
-        self._state = round(price, 6)
-        # attributes are computed on access; no need to mutate here
-
-
 # ------------------------- depot aggregate sensors -------------------------
 
 
@@ -608,11 +824,11 @@ class _DepotBase(SensorEntity):
         self.kind = kind  # "market" or "total"
 
         depot = entry.title or "Depot"
-        if kind == "market":
-            self._attr_icon = "mdi:briefcase-variant"
-        else:
-            self._attr_icon = "mdi:briefcase-variant-outline"
-
+        self._attr_icon = (
+            "mdi:briefcase-variant"
+            if kind == "market"
+            else "mdi:briefcase-variant-outline"
+        )
         self._attr_name = f"{depot} {'portfolio market value' if kind == 'market' else 'portfolio total value'}"
         self._attr_unique_id = f"{entry.entry_id}_depot_{kind}"
 
@@ -640,14 +856,11 @@ class _DepotBase(SensorEntity):
     def extra_state_attributes(self) -> dict[str, Any]:
         return self._attrs
 
-    # ---- price listeners management ----
-
     async def _ensure_price_listeners(self) -> None:
         """
         Create coordinators for all instruments in this depot and subscribe to their updates.
         """
         store = self.hass.data.get(DOMAIN, {}).get(DATA_TX_DATA, {})
-        # collect target instrument ids
         target_ids: set[str] = set()
 
         for e in self.hass.config_entries.async_entries(DOMAIN):
@@ -667,7 +880,7 @@ class _DepotBase(SensorEntity):
             if cand:
                 target_ids.add(cand[0].entry_id)
 
-        # unsubscribe removed instruments
+        # Unsubscribe removed instruments
         for old_id in list(self._subscribed_inst_ids):
             if old_id not in target_ids:
                 coord = (
@@ -682,7 +895,7 @@ class _DepotBase(SensorEntity):
                         pass
                 self._subscribed_inst_ids.discard(old_id)
 
-        # ensure coordinators and subscribe new ones
+        # Ensure coordinators and subscribe new ones
         for inst_id in target_ids:
             if inst_id in self._subscribed_inst_ids:
                 continue
@@ -701,7 +914,7 @@ class _DepotBase(SensorEntity):
         )
 
     def _current_price_for_investment(self, inv_entry: ConfigEntry) -> float:
-        """Resolve current price via preferred instrument (or first matching by ISIN). No await here."""
+        """Resolve current price via preferred instrument (or first matching by ISIN)."""
         store = self.hass.data.get(DOMAIN, {}).get(DATA_TX_DATA, {})
         pref_id = _preferred_instrument_id(store, inv_entry.entry_id)
 
@@ -726,7 +939,6 @@ class _DepotBase(SensorEntity):
 
     def _compute(self) -> None:
         """Aggregate all investments of this depot into market/total values."""
-        # find investments under this depot
         investments: list[ConfigEntry] = []
         for e in self.hass.config_entries.async_entries(DOMAIN):
             if (
@@ -736,7 +948,6 @@ class _DepotBase(SensorEntity):
                 investments.append(e)
 
         store = self.hass.data.get(DOMAIN, {}).get(DATA_TX_DATA, {})
-
         market_sum = 0.0
         total_sum = 0.0
         details: list[dict] = []
@@ -769,20 +980,24 @@ class _DepotBase(SensorEntity):
 
         self._state = round(market_sum if self.kind == "market" else total_sum, 2)
         self._attrs = {"investments": details, "count": len(details)}
+        _LOGGER.debug(
+            "depot.compute | entry_id=%s | kind=%s | state=%s | count=%s",
+            self.entry.entry_id,
+            self.kind,
+            self._state,
+            len(details),
+        )
 
     async def async_added_to_hass(self) -> None:
-        # ensure price coordinators/listeners exist, then compute
         await self._ensure_price_listeners()
         self._compute()
 
         @callback
         def _on_any_investment_changed(_changed_id: str) -> None:
-            # refresh listeners and recompute
             self.hass.async_create_task(self._ensure_price_listeners())
             self._compute()
             self.async_write_ha_state()
 
-        # listen to any investment change
         self._unsub_signal = async_dispatcher_connect(
             self.hass, SIGNAL_INVESTMENT_CHANGED, _on_any_investment_changed
         )
@@ -795,7 +1010,6 @@ class _DepotBase(SensorEntity):
                 pass
             self._unsub_signal = None
 
-        # unsubscribe all instrument listeners
         for inst_id in list(self._subscribed_inst_ids):
             coord = (
                 self.hass.data.get(DOMAIN, {})

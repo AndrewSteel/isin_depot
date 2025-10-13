@@ -7,12 +7,7 @@
         "menu_options": {
           "create_depot": "Depot anlegen",
           "add_instrument": "Instrument anlegen",
-          "add_investment": "Investment (Kauf) anlegen",
-          "add_sell": "Verkauf buchen",
-          "add_dividend": "Dividende buchen",
-          "add_reinvest": "Wiederanlage buchen",
-          "add_fee": "Gebühr buchen",
-          "add_split": "Split buchen"
+          "add_investment": "Investment (Kauf) anlegen"
         }
       },
 
@@ -37,70 +32,8 @@
           "qty": "Menge",
           "buy_price": "Kaufpreis pro Stück",
           "fees": "Gebühren gesamt",
-          "buy_date": "Kaufdatum"
-        }
-      },
-
-      "add_sell": { "title": "Depot auswählen (Verkauf)" },
-      "add_sell_details": {
-        "title": "Verkauf buchen",
-        "data": {
-          "investment_entry_id": "Investment",
-          "qty": "Menge",
-          "price": "Verkaufspreis je Stück",
-          "fees": "Gebühren gesamt",
-          "date": "Datum",
-          "instrument_entry_id": "Instrument (optional)",
-          "note": "Notiz"
-        }
-      },
-
-      "add_dividend": { "title": "Depot auswählen (Dividende)" },
-      "add_dividend_details": {
-        "title": "Dividende buchen",
-        "data": {
-          "investment_entry_id": "Investment",
-          "gross": "Bruttobetrag",
-          "fees": "Gebühren gesamt",
-          "date": "Datum",
-          "note": "Notiz"
-        }
-      },
-
-      "add_reinvest": { "title": "Depot auswählen (Wiederanlage)" },
-      "add_reinvest_details": {
-        "title": "Wiederanlage buchen",
-        "data": {
-          "investment_entry_id": "Investment",
-          "instrument_entry_id": "Instrument (optional)",
-          "qty": "Menge",
-          "price": "Preis je Stück",
-          "fees": "Gebühren gesamt",
-          "date": "Datum",
-          "note": "Notiz"
-        }
-      },
-
-      "add_fee": { "title": "Depot auswählen (Gebühr)" },
-      "add_fee_details": {
-        "title": "Gebühr buchen",
-        "data": {
-          "investment_entry_id": "Investment",
-          "fees": "Gebühren gesamt",
-          "date": "Datum",
-          "note": "Notiz"
-        }
-      },
-
-      "add_split": { "title": "Depot auswählen (Split)" },
-      "add_split_details": {
-        "title": "Split buchen",
-        "data": {
-          "investment_entry_id": "Investment",
-          "factor": "Faktor (z. B. 3)",
-          "numerator": "Zähler (z. B. 3)",
-          "denominator": "Nenner (z. B. 1)",
-          "date": "Datum",
+          "buy_date": "Kaufdatum",
+          "ext_id": "ExterneDokument ID",
           "note": "Notiz"
         }
       }
@@ -108,6 +41,7 @@
 
     "error": {
       "invalid_isin": "Ungültige ISIN.",
+      "isin_exists": "ISIN bereits vorhanden.",
       "cannot_connect": "Verbindung fehlgeschlagen.",
       "no_exchanges": "Keine Handelsplätze gefunden.",
       "depot_name_exists": "Depotname bereits vorhanden.",
@@ -116,20 +50,12 @@
       "instrument_not_found": "Instrument nicht gefunden.",
       "investment_not_found": "Investment nicht gefunden.",
       "instrument_isin_mismatch": "Gewählte Kursquelle passt nicht zur ISIN des Investments.",
-      "sell_exceeds_position": "Verkaufsmenge übersteigt verfügbaren Bestand.",
-      "no_investments_in_depot": "Dieses Depot hat keine Investments.",
-      "qty_price_positive_required": "Menge und Preis müssen positiv sein.",
-      "split_need_factor_or_ratio": "Bitte entweder einen Split-Faktor ODER ein gültiges Verhältnis (Zähler/Nenner > 0) angeben."
+      "qty_price_positive_required": "Menge und Preis müssen positiv sein."
     },
 
     "abort": {
       "no_depots": "Kein Depot vorhanden. Bitte zuerst ein Depot anlegen.",
-      "buy_recorded": "Kauf wurde gebucht.",
-      "sell_recorded": "Verkauf wurde gebucht.",
-      "dividend_recorded": "Dividende wurde gebucht.",
-      "reinvest_recorded": "Wiederanlage wurde gebucht.",
-      "fee_recorded": "Gebühr wurde gebucht.",
-      "split_recorded": "Split wurde gebucht."
+      "buy_recorded": "Kauf wurde gebucht."
     }
   }
 }

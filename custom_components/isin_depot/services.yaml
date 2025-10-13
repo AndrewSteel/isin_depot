@@ -1,486 +1,448 @@
-investment_buy:
-  name: Investment kaufen (Convenience)
-  description: Legt falls nötig das Investment an und fügt eine BUY-Transaktion hinzu.
+# All service user-facing texts are in English.
+
+instrument_exists:
+  name: Check if instrument exists
+  description: >
+    Returns whether an instrument exists and, if so, its config entry id.
+    You may pass instrument_entry_id directly OR an ISIN (optionally with exchange_code and currency_sign).
+    If "result_entity" is provided, the result is also mirrored to that entity's state for n8n.
   fields:
-    depot_name:
-      name: Depot
-      description: Name des Depots (so wie in der Integration angezeigt)
-      required: true
+    instrument_entry_id:
+      name: Instrument entry id
+      description: ConfigEntry ID of the instrument.
+      required: false
       selector:
         text: {}
     isin:
       name: ISIN
-      required: true
-      selector:
-        text: {}
-    qty:
-      name: Menge
-      required: true
-      selector:
-        number:
-          min: 0
-          mode: box
-    price:
-      name: Kaufpreis je Stück
-      required: true
-      selector:
-        number:
-          min: 0
-          mode: box
-    fees:
-      name: Gebühren gesamt
-      required: false
-      default: 0
-      selector:
-        number:
-          min: 0
-          mode: box
-    date:
-      name: Datum
-      required: true
-      selector:
-        date: {}
-
-investment_sell:
-  name: Investment verkaufen (Convenience)
-  description: Fügt eine SELL-Transaktion hinzu (per investment_entry_id oder Depot+ISIN).
-  fields:
-    depot_name:
-      name: Depot
-      description: Name des Depots (so wie in der Integration angezeigt)
-      required: true
-      selector:
-        text: {}
-    isin:
-      name: ISIN
-      required: true
-      selector:
-        text: {}
-    qty:
-      name: Menge
-      required: true
-      selector:
-        number:
-          min: 0
-          mode: box
-    price:
-      name: Verkaufspreis je Stück
-      required: true
-      selector:
-        number:
-          min: 0
-          mode: box
-    fees:
-      name: Gebühren gesamt
-      required: false
-      default: 0
-      selector:
-        number:
-          min: 0
-          mode: box
-    date:
-      name: Datum
-      required: true
-      selector:
-        date: {}
-
-investment_dividend:
-  name: Dividende buchen (Convenience)
-  description: Fügt eine DIVIDEND-Transaktion hinzu.
-  fields:
-    depot_name:
-      name: Depot
-      description: Name des Depots (so wie in der Integration angezeigt)
-      required: true
-      selector:
-        text: {}
-    isin:
-      name: ISIN
-      required: true
-      selector:
-        text: {}
-    gross:
-      name: Bruttobetrag
-      required: true
-      selector:
-        number:
-          min: 0
-          mode: box
-    fees:
-      name: Gebühren
-      required: true
-      default: 0.0
-      selector:
-        number:
-          min: 0
-          mode: box
-    date:
-      name: Datum
-      required: true
-      selector:
-        date: {}
-    note:
-      name: Notiz
       required: false
       selector:
         text: {}
+    exchange_code:
+      name: Exchange code
+      required: false
+      selector:
+        text: {}
+    currency_sign:
+      name: Currency sign
+      required: false
+      selector:
+        text: {}
+    result_entity:
+      name: Result sensor entity_id
+      description: >
+        Optional sensor entity_id to mirror the result to (state: ok|error, attr: result=<payload>).
+      required: false
+      selector:
+        entity:
+          domain: sensor
 
-investment_set_preferred:
-  name: Bevorzugtes Instrument setzen
-  description: Hinterlegt das bevorzugte Instrument (Preisquelle) für ein Investment.
+investment_exists:
+  name: Check if investment exists
+  description: >
+    Returns whether an investment exists and, if so, its config entry id.
+    Provide investment_entry_id OR (depot_name + isin).
+    If "result_entity" is provided, the result is also mirrored to that entity's state for n8n.
   fields:
     investment_entry_id:
-      name: Investment
-      required: true
+      name: Investment entry id
+      required: false
       selector:
         text: {}
-    instrument_entry_id:
-      name: Instrument
-      required: true
+    depot_name:
+      name: Depot name
+      required: false
       selector:
         text: {}
+    isin:
+      name: ISIN
+      required: false
+      selector:
+        text: {}
+    result_entity:
+      name: Result sensor entity_id
+      required: false
+      selector:
+        entity:
+          domain: sensor
 
 investment_update:
-  name: Investment aktualisieren (Anfangslot)
-  description: Ändert Menge, Kaufpreis, Gebühren oder Kaufdatum des Anfangslots eines Investments.
+  name: Update investment
+  description: >
+    Update mutable attributes of an investment (currently: preferred instrument).
   fields:
-    depot_name:
-      name: Depot
-      description: Name des Depots (so wie in der Integration angezeigt)
+    investment_entry_id:
+      name: Investment entry id
       required: true
       selector:
         text: {}
-    isin:
-      name: ISIN
-      required: true
+    instrument_entry_id_preferred:
+      name: Preferred instrument entry id
+      required: false
       selector:
         text: {}
-    quantity:
-      name: Menge
+    result_entity:
+      name: Result sensor entity_id
       required: false
       selector:
-        number:
-          min: 0
-          mode: box
-    buy_price:
-      name: Kaufpreis pro Stück
-      required: false
-      selector:
-        number:
-          min: 0
-          mode: box
-    fees:
-      name: Gebühren (gesamt)
-      required: false
-      selector:
-        number:
-          min: 0
-          mode: box
-    buy_date:
-      name: Kaufdatum
-      required: false
-      selector:
-        date: {}
-    force:
-      name: Änderungen trotz vorhandener Transaktionen erzwingen
-      required: false
-      default: false
-      selector:
-        boolean: {}
+        entity:
+          domain: sensor
 
 investment_delete:
-  name: Investment löschen
-  description: Löscht ein Investment. Wenn Transaktionen existieren, ist force erforderlich.
+  name: Delete investment
+  description: >
+    Delete an investment by entry id.
+    If "result_entity" is provided, the result is also mirrored to that entity's state for n8n.
   fields:
-    depot_name:
-      name: Depot
-      description: Name des Depots (so wie in der Integration angezeigt)
+    investment_entry_id:
+      name: Investment entry id
       required: true
       selector:
         text: {}
-    isin:
-      name: ISIN
-      required: true
-      selector:
-        text: {}
-    force:
-      name: Löschen erzwingen
+    result_entity:
+      name: Result sensor entity_id
       required: false
-      default: false
       selector:
-        boolean: {}
-    dry_run:
-      name: Probelauf (nur prüfen)
-      required: false
-      default: false
-      selector:
-        boolean: {}
+        entity:
+          domain: sensor
 
 transaction_add:
-  name: Transaktion hinzufügen
-  description: Fügt eine Transaktion hinzu (BUY/SELL/DIVIDEND/REINVEST/FEE/SPLIT).
+  name: Add transaction
+  description: >
+    Add a transaction to an investment. Either provide investment_entry_id directly
+    or specify depot_name + isin to resolve it. For instrument-specific pricing,
+    provide instrument_entry_id or (isin + exchange_code + currency_sign).
+    If "result_entity" is provided, the result is also mirrored to that entity's state for n8n.
   fields:
+    investment_entry_id:
+      name: Investment entry id
+      required: false
+      selector:
+        text: {}
     depot_name:
-      name: Depot
-      description: Name des Depots (so wie in der Integration angezeigt)
-      required: true
+      name: Depot name
+      required: false
       selector:
         text: {}
     isin:
       name: ISIN
-      required: true
+      required: false
       selector:
         text: {}
     type:
-      name: Typ
+      name: Transaction type
       required: true
-      selector:
-        select:
-          options: [BUY, SELL, DIVIDEND, REINVEST, FEE, SPLIT]
-    date:
-      name: Datum/Zeit
-      required: true
-      selector:
-        datetime: {}
-    qty:
-      name: Menge
-      required: false
-      selector:
-        number:
-          min: 0
-          mode: box
-    price:
-      name: Preis pro Stück
-      required: false
-      selector:
-        number:
-          min: 0
-          mode: box
-    gross:
-      name: Bruttobetrag (z. B. Dividende)
-      required: false
-      selector:
-        number:
-          min: 0
-          mode: box
-    fees:
-      name: Gebühren
-      required: false
-      selector:
-        number:
-          min: 0
-          mode: box
-    ext_id:
-      name: Beleg-ID (ext_id)
-      description: "Eigene Beleg-ID."
-      required: false
-      selector:
-        text:
-    note:
-      name: Notiz
-      required: false
-      selector:
-        text: {}
-
-transaction_show:
-  name: Transaktionen anzeigen
-  description: "Gibt Initial-Lot (vorangestellt) und die Transaktionsliste für ein Investment zurück."
-  fields:
-    depot_name:
-      name: Depot
-      description: "Titel des Depots (genau wie in der Integration angezeigt)."
-      required: true
-      example: "Mein Depot"
-      selector:
-        text:
-    isin:
-      name: ISIN
-      required: true
-      example: "IE00B3F81G20"
-      selector:
-        text:
-
-transaction_update:
-  name: Transaktion ändern
-  description: "Ändert eine bestehende Transaktion. Identifikation bevorzugt per transaction_id, alternativ per ext_id (optional mit date zur Eindeutigkeit)."
-  fields:
-    # ── Ziel-Investment in Klartext ──────────────────────────────────────────────
-    depot_name:
-      name: Depot
-      description: "Titel des Depots (genau wie in der Integration angezeigt)."
-      required: true
-      example: "Mein Depot"
-      selector:
-        text:
-    isin:
-      name: ISIN
-      required: true
-      example: "IE00B3F81G20"
-      selector:
-        text:
-    # ── Identifikation der Transaktion (einer von beiden Wegen) ─────────────────
-    transaction_id:
-      name: Transaktions-ID
-      description: "Bevorzugt. UUID, wird bei transaction_show zurückgegeben."
-      required: false
-      selector:
-        text:
-    ext_id:
-      name: Beleg-ID (ext_id)
-      description: "Alternative Identifikation über deine externe/Beleg-ID."
-      required: false
-      selector:
-        text:
-    date:
-      name: Datum (Filter zu ext_id)
-      description: "Optional zur Eindeutigkeit, wenn ext_id mehrfach vorkommt."
-      required: false
-      selector:
-        date:
-    # ── Änderbare Felder (alle optional; nur gesetzte Felder werden aktualisiert) ─
-    type:
-      name: Typ
-      required: false
       selector:
         select:
           options:
             - BUY
             - SELL
             - DIVIDEND
-            - REINVEST
             - FEE
+            - REINVEST
             - SPLIT
+    date:
+      name: Date (YYYY-MM-DD)
+      required: true
+      selector:
+        text: {}
     qty:
-      name: Stückzahl
+      name: Quantity
       required: false
       selector:
         number:
           min: 0
           mode: box
     price:
-      name: Preis / Stück
-      required: false
-      selector:
-        number:
-          min: 0
-          mode: box
-    gross:
-      name: Bruttobetrag
+      name: Price per unit
       required: false
       selector:
         number:
           min: 0
           mode: box
     fees:
-      name: Gebühren gesamt
+      name: Fees total
       required: false
       selector:
         number:
           min: 0
           mode: box
-    factor:
-      name: Split-Faktor
+    ext_id:
+      name: External document id
       required: false
       selector:
-        number:
-          min: 0
-          mode: box
-    numerator:
-      name: Split Zähler
-      required: false
-      selector:
-        number:
-          min: 1
-          mode: box
-    denominator:
-      name: Split Nenner
-      required: false
-      selector:
-        number:
-          min: 1
-          mode: box
+        text: {}
     note:
-      name: Notiz
+      name: Note
       required: false
       selector:
-        text:
-    ext_id_new:
-      name: Neue Beleg-ID (ext_id)
-      description: "Setzt eine neue ext_id. (Wenn gesetzt, überschreibt ext_id)"
+        text: {}
+    instrument_entry_id:
+      name: Instrument entry id (pricing source)
       required: false
       selector:
-        text:
+        text: {}
+    exchange_code:
+      name: Exchange code (pricing source)
+      required: false
+      selector:
+        text: {}
+    currency_sign:
+      name: Currency sign (pricing source)
+      required: false
+      selector:
+        text: {}
+    result_entity:
+      name: Result sensor entity_id
+      required: false
+      selector:
+        entity:
+          domain: sensor
+
+transaction_update:
+  name: Update transaction
+  description: >
+    Update an existing transaction by tx_id. Provide investment_entry_id and tx_id.
+    If "result_entity" is provided, the result is also mirrored to that entity's state for n8n.
+  fields:
+    investment_entry_id:
+      name: Investment entry id
+      required: true
+      selector:
+        text: {}
+    tx_id:
+      name: Transaction id
+      required: true
+      selector:
+        text: {}
+    # the rest of fields are free form and handled by the backend (qty/price/fees/note/...)
+    result_entity:
+      name: Result sensor entity_id
+      required: false
+      selector:
+        entity:
+          domain: sensor
 
 transaction_delete:
-  name: Transaktion löschen
-  description: "Löscht eine bestehende Transaktion. Identifikation bevorzugt per transaction_id, alternativ per ext_id (optional mit date zur Eindeutigkeit)."
+  name: Delete transaction
+  description: >
+    Delete a transaction by tx_id. Provide investment_entry_id and tx_id.
+    If "result_entity" is provided, the result is also mirrored to that entity's state for n8n.
   fields:
-    # ── Ziel-Investment in Klartext ──────────────────────────────────────────────
-    depot_name:
-      name: Depot
-      description: "Titel des Depots (genau wie in der Integration angezeigt)."
+    investment_entry_id:
+      name: Investment entry id
       required: true
-      example: "Mein Depot"
       selector:
-        text:
+        text: {}
+    tx_id:
+      name: Transaction id
+      required: true
+      selector:
+        text: {}
+    result_entity:
+      name: Result sensor entity_id
+      required: false
+      selector:
+        entity:
+          domain: sensor
+
+transaction_show:
+  name: Show transaction(s)
+  description: >
+    Return a transaction by tx_id or all transactions for an investment if tx_id is omitted.
+    If "result_entity" is provided, the result is also mirrored to that entity's state for n8n.
+  fields:
+    investment_entry_id:
+      name: Investment entry id
+      required: true
+      selector:
+        text: {}
+    tx_id:
+      name: Transaction id (optional)
+      required: false
+      selector:
+        text: {}
+    result_entity:
+      name: Result sensor entity_id
+      required: false
+      selector:
+        entity:
+          domain: sensor
+
+# Convenience wrappers (call transaction_add under the hood)
+
+investment_buy:
+  name: Investment BUY (convenience)
+  description: >
+    Create a BUY transaction with minimal inputs. Accepts same fields as transaction_add.
+  fields:
+    investment_entry_id:
+      name: Investment entry id
+      required: false
+      selector:
+        text: {}
+    depot_name:
+      name: Depot name
+      required: false
+      selector:
+        text: {}
     isin:
       name: ISIN
+      required: false
+      selector:
+        text: {}
+    qty:
+      name: Quantity
       required: true
-      example: "IE00B3F81G20"
       selector:
-        text:
-    # ── Identifikation der Transaktion (einer von beiden Wegen) ─────────────────
-    transaction_id:
-      name: Transaktions-ID
-      description: "Bevorzugt. UUID, wird bei transaction_show zurückgegeben."
+        number:
+          min: 0
+          mode: box
+    price:
+      name: Price per unit
+      required: true
+      selector:
+        number:
+          min: 0
+          mode: box
+    fees:
+      name: Fees total
       required: false
+      default: 0
       selector:
-        text:
-    ext_id:
-      name: Beleg-ID (ext_id)
-      description: "Alternative Identifikation über deine externe/Beleg-ID."
-      required: false
-      selector:
-        text:
+        number:
+          min: 0
+          mode: box
     date:
-      name: Datum (Filter zu ext_id)
-      description: "Optional zur Eindeutigkeit, wenn ext_id mehrfach vorkommt."
+      name: Date (YYYY-MM-DD)
+      required: true
+      selector:
+        text: {}
+    result_entity:
+      name: Result sensor entity_id
       required: false
       selector:
-        date:
+        entity:
+          domain: sensor
+
+investment_sell:
+  name: Investment SELL (convenience)
+  description: >
+    Create a SELL transaction with minimal inputs. Accepts same fields as transaction_add.
+  fields:
+    investment_entry_id:
+      name: Investment entry id
+      required: false
+      selector:
+        text: {}
+    depot_name:
+      name: Depot name
+      required: false
+      selector:
+        text: {}
+    isin:
+      name: ISIN
+      required: false
+      selector:
+        text: {}
+    qty:
+      name: Quantity
+      required: true
+      selector:
+        number:
+          min: 0
+          mode: box
+    price:
+      name: Price per unit
+      required: true
+      selector:
+        number:
+          min: 0
+          mode: box
+    fees:
+      name: Fees total
+      required: false
+      default: 0
+      selector:
+        number:
+          min: 0
+          mode: box
+    date:
+      name: Date (YYYY-MM-DD)
+      required: true
+      selector:
+        text: {}
+    result_entity:
+      name: Result sensor entity_id
+      required: false
+      selector:
+        entity:
+          domain: sensor
+
+investment_dividend:
+  name: Investment DIVIDEND (convenience)
+  description: >
+    Create a DIVIDEND transaction with minimal inputs. Accepts same fields as transaction_add
+    except that qty/price are not required.
+  fields:
+    investment_entry_id:
+      name: Investment entry id
+      required: false
+      selector:
+        text: {}
+    depot_name:
+      name: Depot name
+      required: false
+      selector:
+        text: {}
+    isin:
+      name: ISIN
+      required: false
+      selector:
+        text: {}
+    fees:
+      name: Fees total
+      required: false
+      default: 0
+      selector:
+        number:
+          min: 0
+          mode: box
+    date:
+      name: Date (YYYY-MM-DD)
+      required: true
+      selector:
+        text: {}
+    note:
+      name: Note
+      required: false
+      selector:
+        text: {}
+    result_entity:
+      name: Result sensor entity_id
+      required: false
+      selector:
+        entity:
+          domain: sensor
+
+# Delete helper services
 
 depot_delete:
-  name: Delete depot
-  description: "Deletes a depot by its unique name if it has no investments."
+  name: Delete empty depot
+  description: Delete a depot by its unique title. Refuses if the depot still contains investments.
   fields:
     depot_name:
       name: Depot name
-      description: "The unique title of the depot, exactly as shown in the integration."
       required: true
       selector:
-        text:
+        text: {}
 
 instrument_delete:
   name: Delete instrument
-  description: "Deletes an instrument by ISIN + exchange_code + currency_sign if it is not referenced by any investment."
+  description: Delete an instrument by its config entry id (if eligible).
   fields:
-    isin:
-      name: ISIN
+    instrument_entry_id:
+      name: Instrument entry id
       required: true
-      example: "IE00B3F81G20"
       selector:
-        text:
-    exchange_code:
-      name: Exchange code
-      description: "Your exchange identifier (matches the integration's exchange_code)."
-      required: true
-      example: "XETR"
-      selector:
-        text:
-    currency_sign:
-      name: Currency sign
-      description: "Display sign of the currency, e.g. €, $ (matches currency_sign in the instrument)."
-      required: true
-      example: "€"
-      selector:
-        text:
+        text: {}

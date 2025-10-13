@@ -7,12 +7,7 @@
         "menu_options": {
           "create_depot": "Create depot",
           "add_instrument": "Add instrument",
-          "add_investment": "Add investment (buy)",
-          "add_sell": "Book a sell",
-          "add_dividend": "Book a dividend",
-          "add_reinvest": "Book a reinvestment",
-          "add_fee": "Book a fee",
-          "add_split": "Book a split"
+          "add_investment": "Add investment (buy)"
         }
       },
 
@@ -37,70 +32,8 @@
           "qty": "Quantity",
           "buy_price": "Buy price per unit",
           "fees": "Fees total",
-          "buy_date": "Buy date"
-        }
-      },
-
-      "add_sell": { "title": "Select depot (sell)" },
-      "add_sell_details": {
-        "title": "Book a sell",
-        "data": {
-          "investment_entry_id": "Investment",
-          "qty": "Quantity",
-          "price": "Sell price per unit",
-          "fees": "Fees total",
-          "date": "Date",
-          "instrument_entry_id": "Instrument (optional)",
-          "note": "Note"
-        }
-      },
-
-      "add_dividend": { "title": "Select depot (dividend)" },
-      "add_dividend_details": {
-        "title": "Book a dividend",
-        "data": {
-          "investment_entry_id": "Investment",
-          "gross": "Gross amount",
-          "fees": "Fees total",
-          "date": "Date",
-          "note": "Note"
-        }
-      },
-
-      "add_reinvest": { "title": "Select depot (reinvest)" },
-      "add_reinvest_details": {
-        "title": "Book a reinvestment",
-        "data": {
-          "investment_entry_id": "Investment",
-          "instrument_entry_id": "Instrument (optional)",
-          "qty": "Quantity",
-          "price": "Price per unit",
-          "fees": "Fees total",
-          "date": "Date",
-          "note": "Note"
-        }
-      },
-
-      "add_fee": { "title": "Select depot (fee)" },
-      "add_fee_details": {
-        "title": "Book a fee",
-        "data": {
-          "investment_entry_id": "Investment",
-          "fees": "Fees total",
-          "date": "Date",
-          "note": "Note"
-        }
-      },
-
-      "add_split": { "title": "Select depot (split)" },
-      "add_split_details": {
-        "title": "Book a split",
-        "data": {
-          "investment_entry_id": "Investment",
-          "factor": "Factor (e.g. 3)",
-          "numerator": "Ratio numerator (e.g. 3)",
-          "denominator": "Ratio denominator (e.g. 1)",
-          "date": "Date",
+          "buy_date": "Buy date",
+          "ext_id": "External document ID",
           "note": "Note"
         }
       }
@@ -108,6 +41,7 @@
 
     "error": {
       "invalid_isin": "Invalid ISIN.",
+      "isin_exists": "ISIN already exists.",
       "cannot_connect": "Connection failed.",
       "no_exchanges": "No exchanges found.",
       "depot_name_exists": "Depot name already exists.",
@@ -116,20 +50,12 @@
       "instrument_not_found": "Instrument not found.",
       "investment_not_found": "Investment not found.",
       "instrument_isin_mismatch": "Selected price source does not match the investment ISIN.",
-      "sell_exceeds_position": "Sell quantity exceeds available position.",
-      "no_investments_in_depot": "This depot has no investments.",
-      "qty_price_positive_required": "Quantity and price must be positive.",
-      "split_need_factor_or_ratio": "Provide either a split factor OR a valid ratio (numerator and denominator > 0)."
+      "qty_price_positive_required": "Quantity and price must be positive."
     },
 
     "abort": {
       "no_depots": "No depot available. Please create a depot first.",
-      "buy_recorded": "Buy has been recorded.",
-      "sell_recorded": "Sell has been recorded.",
-      "dividend_recorded": "Dividend has been recorded.",
-      "reinvest_recorded": "Reinvestment has been recorded.",
-      "fee_recorded": "Fee has been recorded.",
-      "split_recorded": "Split has been recorded."
+      "buy_recorded": "Buy has been recorded."
     }
   }
 }
